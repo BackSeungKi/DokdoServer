@@ -83,7 +83,7 @@
                 </div>
                 <div>
                     <label class="block text-xs text-gray-400 mb-1">비밀번호</label>
-                    <input type="text" id="globalAttendancePw" name="attendance_code" placeholder="비밀번호 입력" autocomplete="off" style="-webkit-text-security: disc;" class="w-full sm:w-48 border border-gray-700 rounded px-3 py-2 text-sm focus:border-cyanAccent outline-none">
+                    <input type="password" id="loginPw" placeholder="비밀번호 입력" class="w-full border border-gray-700 rounded p-2.5 focus:border-cyanAccent outline-none">
                 </div>
                 <button type="submit" class="w-full bg-cyanAccent hover:bg-cyan-500 text-black font-bold py-3 rounded shadow transition mt-2">로그인</button>
             </form>
@@ -252,8 +252,7 @@
                         </div>
                     </div>
                     <div class="flex items-center space-x-2">
-                        <input type="password" id="globalAttendancePw" placeholder="비밀번호 입력" autocomplete="off"
-                            class="w-full sm:w-48 border border-gray-700 rounded px-3 py-2 text-sm focus:border-cyanAccent outline-none">
+                        <input type="text" id="globalAttendancePw" name="attendance_code" placeholder="비밀번호 입력" autocomplete="off" style="-webkit-text-security: disc;" class="w-full sm:w-48 border border-gray-700 rounded px-3 py-2 text-sm focus:border-cyanAccent outline-none">
                         <button type="button" onclick="toggleAttendancePwVisibility()" id="togglePwBtn"
                             class="px-3 py-2 rounded bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 border border-gray-700 shrink-0 transition">
                             보기
