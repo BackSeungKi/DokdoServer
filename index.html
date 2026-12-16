@@ -251,7 +251,41 @@
                     </div>
                 </div>
 
+                <!-- 콘텐츠별 출석 버튼 카드 -->
                 <div id="attendanceContainer" class="space-y-6"></div>
+
+                <!-- 출석자 현황 및 2주 초기화 섹션 -->
+                <div class="bg-cardBg p-5 rounded-lg border border-gray-800 space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-lg font-bold text-white flex items-center space-x-2">
+                                <i data-lucide="trophy" class="w-5 h-5 text-gold"></i>
+                                <span>출석자 현황 및 현재 점수</span>
+                            </h3>
+                            <p id="attendanceCycleInfo" class="text-xs text-gray-400 mt-1">2주(14일) 단위로 출석 점수를 집계합니다.</p>
+                        </div>
+                        <button type="button" id="resetAttendanceBtn" onclick="resetAllAttendance()"
+                            class="hidden px-3.5 py-2 rounded-lg text-xs font-bold bg-red-900/40 hover:bg-red-900/70 text-red-300 border border-red-600/70 transition flex items-center space-x-1.5 self-start sm:self-auto">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            <span>2주 출석 초기화</span>
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-gray-300">
+                            <thead class="bg-gray-900 text-gray-400 uppercase text-xs">
+                                <tr>
+                                    <th class="p-3 w-16">순위</th>
+                                    <th class="p-3">닉네임</th>
+                                    <th class="p-3">항목별 참여 내역</th>
+                                    <th class="p-3 text-right">총 출석</th>
+                                    <th class="p-3 text-right">현재 점수</th>
+                                </tr>
+                            </thead>
+                            <tbody id="attendanceScoreboardBody" class="divide-y divide-gray-800"></tbody>
+                        </table>
+                    </div>
+                </div>
             </section>
 
             <!-- 5. 다이아 분배 -->
