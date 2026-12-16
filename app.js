@@ -387,32 +387,65 @@ function populateClanSelect() {
     ).join("");
 }
 
+function getTodayDateKey() {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+
 function toggleSingleOpen(key, isOpen) {
     if (!isManager()) {
         return alert("1~3순위 권한(메인 관리자, 마스터, 부마스터)만 출석을 관리할 수 있습니다.");
     }
 
     const label = ATTENDANCE_MAP[key]?.label || key;
-    const pwEl = document.getElementById("globalAttendancePw");
-    const pwInput = pwEl ? pwEl.value.trim() : "";
+    const prevConfig = state.attendanceConfigs[key] || {};
+    const now = Date.now();
+    const todayStr = getTodayDateKey();
 
     if (isOpen) {
+        // 1) 현재 이미 열려 있는 상태면 중복 오픈 차단
+        if (prevConfig.isOpen && prevConfig.expireAt && now <= prevConfig.expireAt) {
+            return alert(`[${label}] 항목은 이미 오픈되어 진행 중입니다.`);
+        }
+
+        // 2) 오늘 이미 열었던 이력이 있으면 운영진에게 재확인
+        if (prevConfig.openedDate === todayStr) {
+            const proceed = confirm(
+                `⚠️ [${label}] 항목은 오늘(${todayStr}) 이미 오픈한 이력이 있습니다.\n` +
+                `실수로 중복 오픈하는 경우 [취소]를 눌러주세요.\n\n` +
+                `(미출석 인원 추가 출석을 위해 다시 열려면 [확인]을 누르세요. 오늘 이미 출석한 인원은 중복 집계되지 않습니다.)`
+            );
+            if (!proceed) return;
+        }
+
+        const pwEl = document.getElementById("globalAttendancePw");
+        const pwInput = pwEl ? pwEl.value.trim() : "";
+
         if (currentUser.username !== MAIN_ADMIN_ID && !pwInput) {
             if (pwEl) pwEl.focus();
             return alert("상단 비밀번호 입력창에 출석 비밀번호를 먼저 입력해 주세요.");
         }
 
-        const now = Date.now();
         state.attendanceConfigs[key] = {
             isOpen: true,
             password: pwInput,
-            sessionId: now,
+            sessionId: todayStr,
+            openedDate: todayStr,
             expireAt: now + ATTENDANCE_DURATION_MS
         };
         const pwNotice = pwInput ? `비밀번호: ${pwInput}` : "비밀번호 없음";
         alert(`[${label}] 항목이 오픈되었습니다! (${pwNotice} · 10분간 출석 가능)`);
     } else {
-        state.attendanceConfigs[key] = { isOpen: false, password: "", sessionId: null, expireAt: null };
+        state.attendanceConfigs[key] = {
+            isOpen: false,
+            password: "",
+            sessionId: null,
+            openedDate: prevConfig.openedDate || null,
+            expireAt: null
+        };
         alert(`[${label}] 항목이 마감(잠금)되었습니다.`);
     }
 
@@ -441,17 +474,17 @@ function toggleAttendance(key) {
         state.attendanceSessions[username] = {};
     }
 
-    const currentSessionId = config.sessionId || config.expireAt;
-    const isCheckedThisSession = state.attendanceSessions[username][key] === currentSessionId;
+    const todayStr = getTodayDateKey();
+    const isCheckedToday = state.attendanceSessions[username][key] === todayStr;
     const prevCount = getAttendanceCount(state.attendance[username][key]);
 
     let nextCount;
-    let nextSessionId;
+    let nextSessionDate;
 
-    if (isCheckedThisSession) {
-        if (!confirm("이번 회차는 이미 출석 완료되었습니다. 출석을 취소하시겠습니까?")) return;
+    if (isCheckedToday) {
+        if (!confirm("오늘 이미 출석 완료된 항목입니다. 출석을 취소하시겠습니까?")) return;
         nextCount = Math.max(0, prevCount - 1);
-        nextSessionId = null;
+        nextSessionDate = null;
     } else {
         if (config.password) {
             const pwEl = document.getElementById("globalAttendancePw");
@@ -467,15 +500,15 @@ function toggleAttendance(key) {
             }
         }
         nextCount = prevCount + 1;
-        nextSessionId = currentSessionId;
+        nextSessionDate = todayStr;
     }
 
     state.attendance[username][key] = nextCount;
-    state.attendanceSessions[username][key] = nextSessionId;
+    state.attendanceSessions[username][key] = nextSessionDate;
 
     savePartialState({
         attendance: { [username]: { [key]: nextCount } },
-        attendanceSessions: { [username]: { [key]: nextSessionId } }
+        attendanceSessions: { [username]: { [key]: nextSessionDate } }
     });
     renderAttendance();
 }
@@ -498,6 +531,7 @@ function renderAttendance() {
     const userAttendance = state.attendance[currentUser.username] || {};
     const userSessions = state.attendanceSessions[currentUser.username] || {};
     const now = Date.now();
+    const todayStr = getTodayDateKey();
 
     ATTENDANCE_ITEMS.forEach(({ key }) => {
         const btn = document.getElementById(`btn-${key}`);
@@ -509,8 +543,7 @@ function renderAttendance() {
         const isExpired = !!(config.expireAt && now > config.expireAt);
         const isActive = !!(config.isOpen && !isExpired);
         const count = getAttendanceCount(userAttendance[key]);
-        const currentSessionId = config.sessionId || config.expireAt;
-        const isCheckedThisSession = isActive && userSessions[key] === currentSessionId;
+        const isCheckedToday = userSessions[key] === todayStr;
 
         if (pwBadge) {
             if (canManage && isActive && config.password) {
@@ -524,7 +557,9 @@ function renderAttendance() {
 
         if (!isActive) {
             btn.className = "w-full py-3 px-4 rounded text-sm font-bold bg-gray-900/50 text-gray-500 border border-gray-800 cursor-not-allowed flex justify-between items-center";
-            status.innerText = count > 0 ? `누적 ${count}회 · 🔒 잠김` : "🔒 잠김";
+            status.innerText = isCheckedToday
+                ? `오늘 완료 ✔️ (누적 ${count}회 · 🔒 잠김)`
+                : (count > 0 ? `누적 ${count}회 · 🔒 잠김` : "🔒 잠김");
             return;
         }
 
@@ -533,7 +568,7 @@ function renderAttendance() {
         const sec = String(remainingSec % 60).padStart(2, "0");
         const timerStr = `⏱️ ${min}분 ${sec}초 남음`;
 
-        if (isCheckedThisSession) {
+        if (isCheckedToday) {
             btn.className = "w-full py-3 px-4 rounded text-sm font-bold bg-blue-600 text-white shadow transition flex justify-between items-center cursor-pointer";
             status.innerText = `완료됨 ✔️ (누적 ${count}회 · ${timerStr})`;
         } else {
@@ -626,13 +661,14 @@ function resetAllAttendance() {
     state.attendance = {};
     state.attendanceSessions = {};
     state.lastAttendanceResetAt = Date.now();
+    Object.values(state.attendanceConfigs).forEach(cfg => {
+        if (cfg) cfg.openedDate = null;
+    });
 
-    // 이전 출석 키가 DB에 남지 않도록 전체 상태 저장
     saveStateToFirestore();
     renderApp();
     alert("전체 출석 횟수 및 점수가 초기화되었습니다.");
 }
-
 // ==========================================
 // 📌 6. 클랜원 관리 및 공지사항
 // ==========================================
