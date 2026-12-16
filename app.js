@@ -1,5 +1,5 @@
 // ==========================================
-// 📌 1. 상수 및 전역 상태 설정
+// 📌 1. 상수 및 출석 항목 설정
 // ==========================================
 
 const MAIN_ADMIN_ID = "seungki";
@@ -7,13 +7,51 @@ const MANAGER_ROLES = ["메인 관리자", "마스터", "부마스터"];
 const ATTENDANCE_DURATION_MS = 10 * 60 * 1000; // 10분
 const STORAGE_KEY = "dokdo_state";
 
-const ATTENDANCE_KEYS = [
-    "gehena_13_3rd", "gehena_13_end",
-    "gehena_21_3rd", "gehena_21_end",
-    "saturday_enoch", "saturday_mashumid",
-    "pvp_taengtal", "pvp_jeomryeong", "pvp_vcc",
-    "clan_mission", "clan_guardian"
+// 보스·콘텐츠가 추가되거나 바뀔 때 이 배열만 수정하면 화면과 기능이 자동 반영됩니다.
+const ATTENDANCE_GROUPS = [
+    {
+        title: "게헨나 보스",
+        icon: "flame",
+        titleClass: "text-amber-500",
+        items: [
+            { key: "gehena_13_3rd", label: "☀️ 13시 3층전", btnText: "3층전 출석하기", labelClass: "text-cyanAccent", openBtnClass: "bg-cyanAccent text-black" },
+            { key: "gehena_13_end", label: "☀️ 13시 마무리", btnText: "마무리 출석하기", labelClass: "text-cyanAccent", openBtnClass: "bg-cyanAccent text-black" },
+            { key: "gehena_21_3rd", label: "🌙 21시 3층전", btnText: "3층전 출석하기", labelClass: "text-amber-400", openBtnClass: "bg-amber-400 text-black" },
+            { key: "gehena_21_end", label: "🌙 21시 마무리", btnText: "마무리 출석하기", labelClass: "text-amber-400", openBtnClass: "bg-amber-400 text-black" }
+        ]
+    },
+    {
+        title: "토요일 보스",
+        icon: "shield",
+        titleClass: "text-emerald-400",
+        items: [
+            { key: "saturday_enoch", label: "에녹", btnText: "에녹 출석하기", labelClass: "text-emerald-400", openBtnClass: "bg-emerald-400 text-black" },
+            { key: "saturday_mashumid", label: "마슈미드", btnText: "마슈미드 출석하기", labelClass: "text-emerald-400", openBtnClass: "bg-emerald-400 text-black" }
+        ]
+    },
+    {
+        title: "PVP",
+        icon: "swords",
+        titleClass: "text-purple-400",
+        items: [
+            { key: "pvp_taengtal", label: "쟁탈전", btnText: "쟁탈전 출석하기", labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black" },
+            { key: "pvp_jeomryeong", label: "점령전", btnText: "점령전 출석하기", labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black" },
+            { key: "pvp_vcc", label: "VCC", btnText: "VCC 출석하기", labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black", fullWidth: true }
+        ]
+    },
+    {
+        title: "클랜 활동",
+        icon: "users",
+        titleClass: "text-teal-400",
+        items: [
+            { key: "clan_mission", label: "클랜임무", btnText: "클랜임무 출석하기", labelClass: "text-teal-400", openBtnClass: "bg-teal-400 text-black" },
+            { key: "clan_guardian", label: "클랜수호", btnText: "클랜수호 출석하기", labelClass: "text-teal-400", openBtnClass: "bg-teal-400 text-black" }
+        ]
+    }
 ];
+
+const ATTENDANCE_ITEMS = ATTENDANCE_GROUPS.flatMap(group => group.items);
+const ATTENDANCE_MAP = Object.fromEntries(ATTENDANCE_ITEMS.map(item => [item.key, item]));
 
 let currentUser = null;
 
@@ -98,12 +136,24 @@ function loadLocalState() {
     }
 }
 
+// 전체 상태 저장 (회원 삭제·공지 변경 등 전체 구조 반영 시 사용)
 function saveStateToFirestore() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 
     if (window.setDoc && window.dbDocRef) {
         window.setDoc(window.dbDocRef, state).catch(err => {
             console.error("Firestore 저장 실패 (로컬에 백업됨):", err);
+        });
+    }
+}
+
+// 부분 병합 저장 (동시 출석 시 다른 클랜원의 기록 덮어쓰기 방지)
+function savePartialState(partialData) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+
+    if (window.setDoc && window.dbDocRef) {
+        window.setDoc(window.dbDocRef, partialData, { merge: true }).catch(err => {
+            console.error("Firestore 부분 저장 실패 (로컬에 백업됨):", err);
         });
     }
 }
@@ -117,7 +167,6 @@ function initFirebaseSync(retries = 20) {
                     if (snapshot.exists()) {
                         state = { ...state, ...snapshot.data() };
                         ensureStateIntegrity();
-                        // 로그인 중인 사용자의 권한이 변경되었을 경우 즉시 반영
                         if (currentUser && state.accounts[currentUser.username]) {
                             currentUser.role = state.accounts[currentUser.username].role || "일반";
                         }
@@ -149,6 +198,7 @@ function initFirebaseSync(retries = 20) {
 window.addEventListener("DOMContentLoaded", () => {
     loadLocalState();
     ensureStateIntegrity();
+    buildAttendanceCards();
     renderApp();
     initFirebaseSync();
 
@@ -220,13 +270,13 @@ async function handleLogin() {
     const inputHash = await sha256(pw);
     const account = state.accounts[id];
 
-    // 메인 관리자 최초 1회 비밀번호 해시 등록 (평문 비밀번호 하드코딩 제거)
+    // 메인 관리자 최초 1회 비밀번호 해시 등록
     if (id === MAIN_ADMIN_ID && account && !account.passwordHash) {
         if (!confirm("메인 관리자 비밀번호가 아직 등록되지 않았습니다.\n지금 입력한 비밀번호로 설정하시겠습니까?")) {
             return;
         }
         account.passwordHash = inputHash;
-        saveStateToFirestore();
+        savePartialState({ accounts: { [MAIN_ADMIN_ID]: account } });
         pwInput.value = "";
         currentUser = { username: MAIN_ADMIN_ID, role: "메인 관리자" };
         renderApp();
@@ -269,11 +319,43 @@ function switchTab(tabId) {
 // 📌 5. 출석 체크 시스템 (항목별 10분 타이머)
 // ==========================================
 
+function buildAttendanceCards() {
+    const container = document.getElementById("attendanceContainer");
+    if (!container) return;
+
+    container.innerHTML = ATTENDANCE_GROUPS.map(group => `
+        <div class="bg-cardBg p-5 rounded-lg border border-gray-800 space-y-3">
+            <div class="flex items-center space-x-2 ${group.titleClass} font-bold">
+                <i data-lucide="${group.icon}" class="w-5 h-5"></i>
+                <span>${group.title}</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                ${group.items.map(item => `
+                    <div class="bg-darkBg p-4 rounded border border-gray-800 space-y-2 ${item.fullWidth ? "md:col-span-2" : ""}">
+                        <div class="flex justify-between items-center">
+                            <span class="text-xs font-bold ${item.labelClass}">${item.label}</span>
+                            <div id="control-${item.key}" class="admin-control-box hidden flex items-center space-x-1">
+                                <input type="password" id="pw-${item.key}" placeholder="비번" class="w-16 text-xs border border-gray-700 rounded p-1 outline-none text-white">
+                                <button onclick="toggleSingleOpen('${item.key}', true)" class="text-[10px] ${item.openBtnClass} font-bold px-2 py-1 rounded">오픈</button>
+                                <button onclick="toggleSingleOpen('${item.key}', false)" class="text-[10px] bg-red-600 text-white font-bold px-2 py-1 rounded">잠금</button>
+                            </div>
+                        </div>
+                        <button onclick="toggleAttendance('${item.key}')" id="btn-${item.key}" class="w-full py-3 px-4 rounded text-sm font-bold bg-gray-900/50 text-gray-500 border border-gray-800 cursor-not-allowed flex justify-between items-center">
+                            <span>${item.btnText}</span><span id="status-${item.key}" class="text-xs">🔒 잠김</span>
+                        </button>
+                    </div>
+                `).join("")}
+            </div>
+        </div>
+    `).join("");
+}
+
 function toggleSingleOpen(key, isOpen) {
     if (!isManager()) {
         return alert("1~3순위 권한(메인 관리자, 마스터, 부마스터)만 출석을 관리할 수 있습니다.");
     }
 
+    const label = ATTENDANCE_MAP[key]?.label || key;
     const pwEl = document.getElementById(`pw-${key}`);
     const pwInput = pwEl ? pwEl.value.trim() : "";
 
@@ -288,13 +370,13 @@ function toggleSingleOpen(key, isOpen) {
             expireAt: Date.now() + ATTENDANCE_DURATION_MS
         };
         if (pwEl) pwEl.value = "";
-        alert(`[${key}] 항목이 오픈되었습니다! (지금부터 10분간 출석 가능)`);
+        alert(`[${label}] 항목이 오픈되었습니다! (지금부터 10분간 출석 가능)`);
     } else {
         state.attendanceConfigs[key] = { isOpen: false, password: "", expireAt: null };
-        alert(`[${key}] 항목이 마감(잠금)되었습니다.`);
+        alert(`[${label}] 항목이 마감(잠금)되었습니다.`);
     }
 
-    saveStateToFirestore();
+    savePartialState({ attendanceConfigs: { [key]: state.attendanceConfigs[key] } });
     renderAttendance();
 }
 
@@ -327,8 +409,9 @@ function toggleAttendance(key) {
         }
     }
 
-    state.attendance[username][key] = !isAlreadyChecked;
-    saveStateToFirestore();
+    const nextValue = !isAlreadyChecked;
+    state.attendance[username][key] = nextValue;
+    savePartialState({ attendance: { [username]: { [key]: nextValue } } });
     renderAttendance();
 }
 
@@ -343,7 +426,7 @@ function renderAttendance() {
     const userAttendance = state.attendance[currentUser.username] || {};
     const now = Date.now();
 
-    ATTENDANCE_KEYS.forEach(key => {
+    ATTENDANCE_ITEMS.forEach(({ key }) => {
         const btn = document.getElementById(`btn-${key}`);
         const status = document.getElementById(`status-${key}`);
         if (!btn || !status) return;
@@ -573,7 +656,8 @@ function renderApp() {
                 <td class="p-3">${safeClass}</td>
                 <td class="p-3 font-mono text-gold">
                     ${canManage && m.username !== MAIN_ADMIN_ID ? `
-                        <input type="number" value="${m.cp || 0}" onchange="updateMemberCp('${safeName}', this.value)"
+                        <input type="number" value="${m.cp || 0}" data-username="${safeName}"
+                            onchange="updateMemberCp(this.dataset.username, this.value)"
                             class="w-28 bg-darkBg border border-gray-700 rounded p-1 text-xs text-gold outline-none focus:border-cyanAccent">
                     ` : `<span>${(m.cp || 0).toLocaleString()}</span>`}
                 </td>
@@ -583,14 +667,14 @@ function renderApp() {
                 ${canManage ? `
                     <td class="p-3 text-right space-x-2">
                         ${m.username !== MAIN_ADMIN_ID ? `
-                            <select onchange="changeMemberRole('${safeName}', this.value)" class="text-xs border border-gray-700 rounded p-1 outline-none">
+                            <select data-username="${safeName}" onchange="changeMemberRole(this.dataset.username, this.value)" class="text-xs border border-gray-700 rounded p-1 outline-none">
                                 <option value="" disabled selected>등급 변경</option>
                                 <option value="마스터">마스터 (1명)</option>
                                 <option value="부마스터">부마스터 (최대 2명)</option>
                                 <option value="정예">정예</option>
                                 <option value="일반">일반</option>
                             </select>
-                            ${isMainAdmin ? `<button onclick="deleteMember('${safeName}')" class="text-xs text-red-400 hover:text-red-300 ml-1">삭제</button>` : ""}
+                            ${isMainAdmin ? `<button data-username="${safeName}" onclick="deleteMember(this.dataset.username)" class="text-xs text-red-400 hover:text-red-300 ml-1">삭제</button>` : ""}
                         ` : `<span class="text-xs text-gray-500">최고 관리자</span>`}
                     </td>
                 ` : ""}
