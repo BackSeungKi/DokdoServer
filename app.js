@@ -237,7 +237,6 @@ async function handleSignup() {
     const idInput = document.getElementById("signupId");
     const pwInput = document.getElementById("signupPw");
     const cls = document.getElementById("signupClass").value;
-    const cls = document.getElementById("signupClass").value;
     const clan = document.getElementById("signupClan")?.value || CLAN_OPTIONS[0];
 
     const id = idInput.value.trim();
