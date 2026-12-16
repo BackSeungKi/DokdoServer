@@ -97,17 +97,21 @@ function isManager(user = currentUser) {
     return !!(user && MANAGER_ROLES.includes(user.role));
 }
 
+function getVisibleMembers() {
+    return (state.members || []).filter(m => m.username !== MAIN_ADMIN_ID);
+}
+
 function ensureStateIntegrity() {
     state = state || createInitialState();
     state.members = Array.isArray(state.members) ? state.members : [];
     state.notices = Array.isArray(state.notices) ? state.notices : [];
     state.attendance = state.attendance && typeof state.attendance === "object" ? state.attendance : {};
+    state.attendanceSessions = state.attendanceSessions && typeof state.attendanceSessions === "object" ? state.attendanceSessions : {};
     state.accounts = state.accounts && typeof state.accounts === "object" ? state.accounts : {};
     state.attendanceConfigs = state.attendanceConfigs && typeof state.attendanceConfigs === "object" ? state.attendanceConfigs : {};
-    state.attendanceSessions = state.attendanceSessions && typeof state.attendanceSessions === "object" ? state.attendanceSessions : {};
     state.lastAttendanceResetAt = typeof state.lastAttendanceResetAt === "number" ? state.lastAttendanceResetAt : null;
 
-    // 메인 관리자 기본 데이터 보장 (기존 비밀번호 해시는 유지)
+    // 메인 관리자 계정(로그인·권한용)은 유지하되, 클랜원 명단에서는 제외
     state.accounts[MAIN_ADMIN_ID] = {
         class: "블러드스테인",
         cp: 999999,
@@ -115,14 +119,7 @@ function ensureStateIntegrity() {
         role: "메인 관리자"
     };
 
-    if (!state.members.some(m => m.username === MAIN_ADMIN_ID)) {
-        state.members.unshift({
-            username: MAIN_ADMIN_ID,
-            class: "블러드스테인",
-            cp: 999999,
-            role: "메인 관리자"
-        });
-    }
+    state.members = state.members.filter(m => m.username !== MAIN_ADMIN_ID);
 }
 
 
@@ -556,7 +553,7 @@ function renderAttendanceScoreboard() {
         }
     }
 
-    const rows = state.members.map(member => {
+    const rows = getVisibleMembers().map(member => {
         const userAtt = state.attendance[member.username] || {};
         let totalCount = 0;
         let totalScore = 0;
@@ -771,7 +768,7 @@ function calculateDia() {
     if (!input || !resultEl) return;
 
     const totalDia = parseInt(input.value, 10) || 0;
-    const members = state.members;
+    const members = getVisibleMembers();
 
     if (!members.length || totalDia <= 0) {
         resultEl.innerHTML = `<p class="text-xs text-gray-500 mt-2">분배할 다이아 수량을 입력하면 클랜원별 수량이 표시됩니다.</p>`;
@@ -843,7 +840,7 @@ function renderApp() {
     renderAttendance();
 
     // 1) 대시보드 통계
-    const members = state.members;
+    const members = getVisibleMembers();
     const totalCp = members.reduce((acc, cur) => acc + (cur.cp || 0), 0);
     document.getElementById("dashTotalMembers").innerText = `${members.length} 명`;
     document.getElementById("dashTotalCp").innerText = totalCp.toLocaleString();
