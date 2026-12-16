@@ -33,11 +33,11 @@
     <!-- 커스텀 스타일 -->
     <link rel="stylesheet" href="style.css">
 
-    <!-- Firebase SDK (실시간 연동) -->
+    <!-- Firebase SDK (실시간 연동 + 2주 출석 이력 저장) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, doc, collection, onSnapshot, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyBg40c7gp4tPT0eRVQc6AL1L9ja1M3R-zg",
@@ -54,10 +54,13 @@
         const db = getFirestore(app);
 
         window.dbDocRef = doc(db, "artifacts", "clan-app", "public", "data", "clan", "mainState");
+        window.historyColRef = collection(db, "artifacts", "clan-app", "public", "data", "attendanceHistory");
+        window.doc = doc;
         window.signInAnonymously = signInAnonymously;
         window.auth = auth;
         window.onSnapshot = onSnapshot;
         window.setDoc = setDoc;
+        window.deleteDoc = deleteDoc;
     </script>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -276,7 +279,7 @@
                         <button type="button" id="resetAttendanceBtn" onclick="resetAllAttendance()"
                             class="hidden px-3.5 py-2 rounded-lg text-xs font-bold bg-red-900/40 hover:bg-red-900/70 text-red-300 border border-red-600/70 transition flex items-center space-x-1.5 self-start sm:self-auto">
                             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-                            <span>2주 출석 초기화</span>
+                            <span>이력 저장 후 2주 초기화</span>
                         </button>
                     </div>
 
@@ -289,10 +292,38 @@
                                     <th class="p-3">항목별 참여 내역</th>
                                     <th class="p-3 text-right">총 출석</th>
                                     <th class="p-3 text-right">현재 점수</th>
+                                    <th class="p-3 admin-col hidden text-right">관리</th>
                                 </tr>
                             </thead>
                             <tbody id="attendanceScoreboardBody" class="divide-y divide-gray-800"></tbody>
                         </table>
+                    </div>
+                </div>
+
+                <!-- 이전 2주 출석 이력 조회 섹션 (Firestore 아카이브) -->
+                <div class="bg-cardBg p-5 rounded-lg border border-gray-800 space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-lg font-bold text-white flex items-center space-x-2">
+                                <i data-lucide="history" class="w-5 h-5 text-cyanAccent"></i>
+                                <span>이전 2주 출석 이력 조회</span>
+                            </h3>
+                            <p class="text-xs text-gray-400 mt-1">초기화 시 자동 저장된 주차별 출석 및 점수 기록입니다.</p>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <select id="attendanceHistorySelect" onchange="renderSelectedHistory()"
+                                class="text-xs border border-gray-700 rounded px-3 py-2 outline-none max-w-xs">
+                                <option value="">저장된 이력 없음</option>
+                            </select>
+                            <button type="button" id="deleteHistoryBtn" onclick="deleteSelectedHistory()"
+                                class="hidden px-2.5 py-2 rounded text-xs font-bold bg-gray-800 hover:bg-red-900/50 text-red-400 border border-gray-700 transition">
+                                삭제
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="attendanceHistoryViewer">
+                        <p class="text-xs text-gray-500">아직 저장된 이전 2주 이력이 없습니다. [이력 저장 후 2주 초기화] 실행 시 이곳에 기록됩니다.</p>
                     </div>
                 </div>
             </section>
@@ -310,5 +341,37 @@
             </section>
         </main>
     </div>
+
+    <!-- 관리자 전용 클랜원 출석 횟수 수정 모달 -->
+    <div id="attendanceEditModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+        <div class="bg-cardBg border border-cyanAccent/40 rounded-xl p-5 w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl">
+            <div class="flex items-center justify-between pb-3 border-b border-gray-800">
+                <div>
+                    <h3 class="text-lg font-bold text-white flex items-center space-x-2">
+                        <i data-lucide="edit-3" class="w-5 h-5 text-cyanAccent"></i>
+                        <span>출석 횟수 수정 · <span id="editAttTargetName" class="text-cyanAccent">---</span></span>
+                    </h3>
+                    <p id="editAttPreviewScore" class="text-xs text-gray-400 mt-0.5">총 0회 · 0점</p>
+                </div>
+                <button type="button" onclick="closeAttendanceEditModal()" class="text-gray-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div id="attendanceEditFields" class="py-4 space-y-4 overflow-y-auto flex-1"></div>
+
+            <div class="pt-3 border-t border-gray-800 flex justify-end space-x-2">
+                <button type="button" onclick="closeAttendanceEditModal()"
+                    class="px-4 py-2 rounded text-xs font-bold bg-gray-800 hover:bg-gray-700 text-gray-300">
+                    취소
+                </button>
+                <button type="button" onclick="saveMemberAttendanceEdit()"
+                    class="px-4 py-2 rounded text-xs font-bold bg-cyanAccent hover:bg-cyan-500 text-black">
+                    수정 내용 저장
+                </button>
+            </div>
+        </div>
+    </div>
+    
 </body>
 </html>
