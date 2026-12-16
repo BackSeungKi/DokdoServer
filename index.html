@@ -227,9 +227,28 @@
 
             <!-- 4. 출석 체크 (항목 카드는 app.js에서 자동 생성) -->
             <section id="tab-attendance" class="tab-content space-y-6">
-                <div class="flex justify-between items-center">
+                <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                     <h2 class="text-2xl font-bold text-white">출석 체크 및 콘텐츠 현황</h2>
                     <span class="text-xs text-gold font-semibold">각 항목별 관리자 오픈 후 10분간 출석 가능</span>
+                </div>
+
+                <!-- 상단 통합 출석 비밀번호 입력 바 -->
+                <div class="bg-cardBg p-4 rounded-lg border border-cyanAccent/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-center space-x-2">
+                        <i data-lucide="key-round" class="w-5 h-5 text-cyanAccent shrink-0"></i>
+                        <div>
+                            <div class="text-sm font-bold text-white">출석 비밀번호</div>
+                            <p id="attendancePwGuide" class="text-xs text-gray-400">관리자가 안내한 비밀번호를 입력한 뒤 아래 출석 버튼을 누르세요.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <input type="password" id="globalAttendancePw" placeholder="비밀번호 입력" autocomplete="off"
+                            class="w-full sm:w-48 border border-gray-700 rounded px-3 py-2 text-sm focus:border-cyanAccent outline-none">
+                        <button type="button" onclick="toggleAttendancePwVisibility()" id="togglePwBtn"
+                            class="px-3 py-2 rounded bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 border border-gray-700 shrink-0 transition">
+                            보기
+                        </button>
+                    </div>
                 </div>
 
                 <div id="attendanceContainer" class="space-y-6"></div>
