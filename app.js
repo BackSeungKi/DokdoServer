@@ -3,7 +3,8 @@
 // ==========================================
 
 const MAIN_ADMIN_ID = "seungki";
-const CLAN_OPTIONS = ["도둑단", "바이"];
+const CLAN_OPTIONS = ["도둑단", "바이트"];
+const CLASS_OPTIONS = ["블러드스테인", "바이퍼", "카니지", "그림리퍼", "아카샤"];
 const MANAGER_ROLES = ["메인 관리자", "마스터", "부마스터"];
 const ATTENDANCE_DURATION_MS = 10 * 60 * 1000; // 10분
 const STORAGE_KEY = "dokdo_state";
@@ -688,6 +689,19 @@ function changeMemberClan(username, newClan) {
     alert(`${username} 님의 소속 클랜이 [${newClan}](으)로 변경되었습니다.`);
 }
 
+function changeMemberClass(username, newClass) {
+    if (!isManager()) return alert("관리자 권한이 없습니다.");
+    if (!CLASS_OPTIONS.includes(newClass)) return;
+
+    const targetMember = state.members.find(m => m.username === username);
+    if (targetMember) targetMember.class = newClass;
+    if (state.accounts[username]) state.accounts[username].class = newClass;
+
+    saveStateToFirestore();
+    renderApp();
+    alert(`${username} 님의 클래스가 [${newClass}](으)로 변경되었습니다.`);
+}
+
 function updateMemberCp(username, newCp) {
     if (!isManager()) return alert("관리자 권한이 없습니다.");
 
@@ -903,7 +917,19 @@ function renderApp() {
                         <span class="${clanBadgeColor} px-2 py-1 rounded border font-semibold">${safeClan}</span>
                     `}
                 </td>
-                <td class="p-3">${safeClass}</td>
+                <td class="p-3 text-xs">
+                    ${canManage ? `
+                        <select data-username="${safeName}" onchange="changeMemberClass(this.dataset.username, this.value)"
+                            class="text-xs border border-gray-700 rounded p-1 outline-none">
+                            ${!CLASS_OPTIONS.includes(m.class) ? `<option value="${safeClass}" selected>${safeClass}</option>` : ""}
+                            ${CLASS_OPTIONS.map(cls => `
+                                <option value="${escapeHtml(cls)}" ${m.class === cls ? "selected" : ""}>${escapeHtml(cls)}</option>
+                            `).join("")}
+                        </select>
+                    ` : `
+                        <span>${safeClass}</span>
+                    `}
+                </td>
                 <td class="p-3 font-mono text-gold">
                     ${canManage && m.username !== MAIN_ADMIN_ID ? `
                         <input type="number" value="${m.cp || 0}" data-username="${safeName}"
@@ -975,6 +1001,7 @@ Object.assign(window, {
     toggleSingleOpen,
     toggleAttendance,
     changeMemberRole,
+    changeMemberClass,
     updateMemberCp,
     changeMemberClan,
     resetAllAttendance,
