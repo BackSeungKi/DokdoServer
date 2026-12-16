@@ -982,5 +982,6 @@ Object.assign(window, {
     deleteMember,
     addNotice,
     deleteNotice,
+    toggleAttendancePwVisibility,
     calculateDia
 });
