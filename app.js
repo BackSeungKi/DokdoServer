@@ -564,6 +564,41 @@ function deleteMember(username) {
     renderApp();
 }
 
+// 비밀번호 초기화 작
+async function resetMemberPassword(username) {
+    if (!isManager()) return alert("관리자 권한이 없습니다.");
+    if (username === MAIN_ADMIN_ID) return alert("메인 관리자 비밀번호는 여기서 초기화할 수 없습니다.");
+
+    const targetMember = state.members.find(m => m.username === username);
+    const targetRole = targetMember?.role || state.accounts[username]?.role || "일반";
+
+    // 본인보다 높거나 같은 등급의 운영진 비밀번호는 초기화 불가 (메인 관리자 제외)
+    const roleRank = { "메인 관리자": 4, "마스터": 3, "부마스터": 2, "정예": 1, "일반": 0 };
+    if (currentUser.role !== "메인 관리자" && (roleRank[targetRole] ?? 0) >= (roleRank[currentUser.role] ?? 0)) {
+        return alert("본인과 같거나 높은 등급의 운영진 비밀번호는 초기화할 수 없습니다.");
+    }
+
+    const tempPw = prompt(`${username} 님의 새 임시 비밀번호를 입력하세요:\n(기본값: 1234)`, "1234");
+    if (tempPw === null) return;
+
+    const trimmedPw = tempPw.trim();
+    if (!trimmedPw) return alert("비밀번호는 공백일 수 없습니다.");
+
+    const newHash = await sha256(trimmedPw);
+
+    // 계정 데이터가 없는 초기 명단 클랜원도 함께 생성·동기화
+    state.accounts[username] = {
+        role: targetRole,
+        class: targetMember?.class || "블러드스테인",
+        cp: targetMember?.cp || 0,
+        ...state.accounts[username],
+        passwordHash: newHash
+    };
+
+    savePartialState({ accounts: { [username]: state.accounts[username] } });
+    alert(`${username} 님의 비밀번호가 [${trimmedPw}](으)로 초기화되었습니다.`);
+}
+
 function addNotice() {
     if (!isManager()) return alert("관리자 권한이 없습니다.");
 
@@ -716,6 +751,7 @@ function renderApp() {
                                 <option value="정예">정예</option>
                                 <option value="일반">일반</option>
                             </select>
+                            <button data-username="${safeName}" onclick="resetMemberPassword(this.dataset.username)" class="text-xs text-cyanAccent hover:text-cyan-300 ml-1">비번초기화</button>
                             ${isMainAdmin ? `<button data-username="${safeName}" onclick="deleteMember(this.dataset.username)" class="text-xs text-red-400 hover:text-red-300 ml-1">삭제</button>` : ""}
                         ` : `<span class="text-xs text-gray-500">최고 관리자</span>`}
                     </td>
@@ -767,6 +803,7 @@ Object.assign(window, {
     toggleAttendance,
     changeMemberRole,
     updateMemberCp,
+    resetMemberPassword,
     deleteMember,
     addNotice,
     deleteNotice,
