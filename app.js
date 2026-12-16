@@ -576,30 +576,7 @@ function renderAttendanceScoreboard() {
             summaryText: stats.summaryText
         };
     });
-
-    function getMemberAttendanceStats(username) {
-        const userAtt = state.attendance[username] || {};
-        let totalCount = 0;
-        let totalScore = 0;
-    
-        const groupSummaries = ATTENDANCE_GROUPS.map(group => {
-            let groupCount = 0;
-            group.items.forEach(item => {
-                const c = getAttendanceCount(userAtt[item.key]);
-                groupCount += c;
-                totalCount += c;
-                totalScore += c * (item.points || 1);
-            });
-            return `${group.title.replace(" 보스", "")} ${groupCount}회`;
-        });
-    
-        return {
-            totalCount,
-            totalScore,
-            summaryText: groupSummaries.join(" · ")
-        };
-    }
-    
+   
     // 점수 높은 순 -> 총 출석 횟수 순 -> 전투력 순 정렬
     rows.sort((a, b) => (b.totalScore - a.totalScore) || (b.totalCount - a.totalCount) || (b.cp - a.cp));
 
@@ -804,7 +781,28 @@ function deleteNotice(id) {
     renderApp();
 }
 
+function getMemberAttendanceStats(username) {
+    const userAtt = state.attendance[username] || {};
+    let totalCount = 0;
+    let totalScore = 0;
 
+    const groupSummaries = ATTENDANCE_GROUPS.map(group => {
+        let groupCount = 0;
+        group.items.forEach(item => {
+            const c = getAttendanceCount(userAtt[item.key]);
+            groupCount += c;
+            totalCount += c;
+            totalScore += c * (item.points || 1);
+        });
+        return `${group.title.replace(" 보스", "")} ${groupCount}회`;
+    });
+
+    return {
+        totalCount,
+        totalScore,
+        summaryText: groupSummaries.join(" · ")
+    };
+}
 // ==========================================
 // 📌 7. 다이아 분배 계산기 (운영비 10% · 도둑단 80% · 바이트 10% / 출석점수 비례)
 // ==========================================
