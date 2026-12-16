@@ -3,6 +3,7 @@
 // ==========================================
 
 const MAIN_ADMIN_ID = "seungki";
+const CLAN_OPTIONS = ["도둑단", "바이"];
 const MANAGER_ROLES = ["메인 관리자", "마스터", "부마스터"];
 const ATTENDANCE_DURATION_MS = 10 * 60 * 1000; // 10분
 const STORAGE_KEY = "dokdo_state";
@@ -201,6 +202,7 @@ window.addEventListener("DOMContentLoaded", () => {
     loadLocalState();
     ensureStateIntegrity();
     buildAttendanceCards();
+    populateClanSelect();
     renderApp();
     initFirebaseSync();
 
@@ -235,6 +237,8 @@ async function handleSignup() {
     const idInput = document.getElementById("signupId");
     const pwInput = document.getElementById("signupPw");
     const cls = document.getElementById("signupClass").value;
+    const cls = document.getElementById("signupClass").value;
+    const clan = document.getElementById("signupClan")?.value || CLAN_OPTIONS[0];
 
     const id = idInput.value.trim();
     const pw = pwInput.value.trim();
@@ -246,10 +250,10 @@ async function handleSignup() {
     const pwHash = await sha256(pw);
     const defaultRole = "일반";
 
-    state.accounts[id] = { passwordHash: pwHash, role: defaultRole, class: cls, cp: 0 };
+    state.accounts[id] = { passwordHash: pwHash, role: defaultRole, clan, class: cls, cp: 0 };
 
     if (!state.members.some(m => m.username === id)) {
-        state.members.push({ username: id, class: cls, cp: 0, role: defaultRole });
+        state.members.push({ username: id, clan, class: cls, cp: 0, role: defaultRole });
     }
 
     idInput.value = "";
@@ -367,6 +371,14 @@ function buildAttendanceCards() {
             </div>
         </div>
     `).join("");
+}
+
+function populateClanSelect() {
+    const signupClanEl = document.getElementById("signupClan");
+    if (!signupClanEl) return;
+    signupClanEl.innerHTML = CLAN_OPTIONS.map(
+        clan => `<option value="${escapeHtml(clan)}">${escapeHtml(clan)}</option>`
+    ).join("");
 }
 
 function toggleSingleOpen(key, isOpen) {
@@ -664,6 +676,19 @@ function changeMemberRole(username, newRole) {
     alert(`${username} 님의 등급이 [${newRole}](으)로 변경되었습니다.`);
 }
 
+function changeMemberClan(username, newClan) {
+    if (!isManager()) return alert("관리자 권한이 없습니다.");
+    if (!CLAN_OPTIONS.includes(newClan)) return;
+
+    const targetMember = state.members.find(m => m.username === username);
+    if (targetMember) targetMember.clan = newClan;
+    if (state.accounts[username]) state.accounts[username].clan = newClan;
+
+    saveStateToFirestore();
+    renderApp();
+    alert(`${username} 님의 소속 클랜이 [${newClan}](으)로 변경되었습니다.`);
+}
+
 function updateMemberCp(username, newCp) {
     if (!isManager()) return alert("관리자 권한이 없습니다.");
 
@@ -852,13 +877,33 @@ function renderApp() {
     const tableBody = document.getElementById("memberTableBody");
     tableBody.innerHTML = members.map(m => {
         const safeName = escapeHtml(m.username);
+        const currentClan = m.clan || "";
+        const safeClan = escapeHtml(currentClan || "미지정");
         const safeClass = escapeHtml(m.class);
         const safeRole = escapeHtml(m.role);
         const badgeColor = getRoleBadgeClass(m.role);
+        const clanBadgeColor = currentClan === CLAN_OPTIONS[0]
+            ? "bg-cyanAccent/15 text-cyanAccent border-cyanAccent/40"
+            : currentClan === CLAN_OPTIONS[1]
+                ? "bg-amber-500/15 text-gold border-amber-500/40"
+                : "bg-gray-800 text-gray-400 border-gray-700";
 
         return `
             <tr class="hover:bg-gray-800/50">
                 <td class="p-3 font-bold text-white">${safeName}</td>
+                <td class="p-3 text-xs">
+                    ${canManage ? `
+                        <select data-username="${safeName}" onchange="changeMemberClan(this.dataset.username, this.value)"
+                            class="text-xs border border-gray-700 rounded p-1 outline-none">
+                            ${!currentClan ? `<option value="" disabled selected>미지정</option>` : ""}
+                            ${CLAN_OPTIONS.map(clan => `
+                                <option value="${escapeHtml(clan)}" ${currentClan === clan ? "selected" : ""}>${escapeHtml(clan)}</option>
+                            `).join("")}
+                        </select>
+                    ` : `
+                        <span class="${clanBadgeColor} px-2 py-1 rounded border font-semibold">${safeClan}</span>
+                    `}
+                </td>
                 <td class="p-3">${safeClass}</td>
                 <td class="p-3 font-mono text-gold">
                     ${canManage && m.username !== MAIN_ADMIN_ID ? `
@@ -932,6 +977,7 @@ Object.assign(window, {
     toggleAttendance,
     changeMemberRole,
     updateMemberCp,
+    changeMemberClan,
     resetAllAttendance,
     resetMemberPassword,
     deleteMember,
