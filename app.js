@@ -294,6 +294,8 @@ async function handleLogin() {
 }
 
 function handleLogout() {
+    const pwEl = document.getElementById("globalAttendancePw");
+    if (pwEl) pwEl.value = "";
     currentUser = null;
     renderApp();
 }
@@ -319,6 +321,20 @@ function switchTab(tabId) {
 // 📌 5. 출석 체크 시스템 (항목별 10분 타이머)
 // ==========================================
 
+// ==========================================
+// 📌 5. 출석 체크 시스템 (상단 통합 비밀번호 + 항목별 10분 타이머)
+// ==========================================
+
+function toggleAttendancePwVisibility() {
+    const pwInput = document.getElementById("globalAttendancePw");
+    const toggleBtn = document.getElementById("togglePwBtn");
+    if (!pwInput || !toggleBtn) return;
+
+    const isHidden = pwInput.type === "password";
+    pwInput.type = isHidden ? "text" : "password";
+    toggleBtn.innerText = isHidden ? "숨기기" : "보기";
+}
+
 function buildAttendanceCards() {
     const container = document.getElementById("attendanceContainer");
     if (!container) return;
@@ -335,9 +351,9 @@ function buildAttendanceCards() {
                         <div class="flex justify-between items-center">
                             <span class="text-xs font-bold ${item.labelClass}">${item.label}</span>
                             <div id="control-${item.key}" class="admin-control-box hidden flex items-center space-x-1">
-                                <input type="password" id="pw-${item.key}" placeholder="비번" class="w-16 text-xs border border-gray-700 rounded p-1 outline-none text-white">
-                                <button onclick="toggleSingleOpen('${item.key}', true)" class="text-[10px] ${item.openBtnClass} font-bold px-2 py-1 rounded">오픈</button>
-                                <button onclick="toggleSingleOpen('${item.key}', false)" class="text-[10px] bg-red-600 text-white font-bold px-2 py-1 rounded">잠금</button>
+                                <span id="pw-badge-${item.key}" class="hidden text-[10px] text-gray-400 mr-1"></span>
+                                <button onclick="toggleSingleOpen('${item.key}', true)" class="text-[10px] ${item.openBtnClass} font-bold px-2.5 py-1 rounded">오픈</button>
+                                <button onclick="toggleSingleOpen('${item.key}', false)" class="text-[10px] bg-red-600 text-white font-bold px-2.5 py-1 rounded">잠금</button>
                             </div>
                         </div>
                         <button onclick="toggleAttendance('${item.key}')" id="btn-${item.key}" class="w-full py-3 px-4 rounded text-sm font-bold bg-gray-900/50 text-gray-500 border border-gray-800 cursor-not-allowed flex justify-between items-center">
@@ -356,12 +372,13 @@ function toggleSingleOpen(key, isOpen) {
     }
 
     const label = ATTENDANCE_MAP[key]?.label || key;
-    const pwEl = document.getElementById(`pw-${key}`);
+    const pwEl = document.getElementById("globalAttendancePw");
     const pwInput = pwEl ? pwEl.value.trim() : "";
 
     if (isOpen) {
         if (currentUser.username !== MAIN_ADMIN_ID && !pwInput) {
-            return alert("해당 항목을 오픈하려면 비밀번호를 입력해야 합니다.");
+            if (pwEl) pwEl.focus();
+            return alert("상단 비밀번호 입력창에 출석 비밀번호를 먼저 입력해 주세요.");
         }
 
         state.attendanceConfigs[key] = {
@@ -369,8 +386,8 @@ function toggleSingleOpen(key, isOpen) {
             password: pwInput,
             expireAt: Date.now() + ATTENDANCE_DURATION_MS
         };
-        if (pwEl) pwEl.value = "";
-        alert(`[${label}] 항목이 오픈되었습니다! (지금부터 10분간 출석 가능)`);
+        const pwNotice = pwInput ? `비밀번호: ${pwInput}` : "비밀번호 없음";
+        alert(`[${label}] 항목이 오픈되었습니다! (${pwNotice} · 10분간 출석 가능)`);
     } else {
         state.attendanceConfigs[key] = { isOpen: false, password: "", expireAt: null };
         alert(`[${label}] 항목이 마감(잠금)되었습니다.`);
@@ -400,11 +417,18 @@ function toggleAttendance(key) {
 
     const isAlreadyChecked = !!state.attendance[username][key];
 
-    // 출석 전이고 비밀번호가 설정된 항목이면 검증
-    if (!isAlreadyChecked && config.password) {
-        const inputPw = prompt("관리자가 안내한 출석 비밀번호를 입력하세요:");
-        if (inputPw === null) return;
-        if (inputPw.trim() !== config.password) {
+    if (isAlreadyChecked) {
+        if (!confirm("이미 출석 완료된 항목입니다. 출석을 취소하시겠습니까?")) return;
+    } else if (config.password) {
+        const pwEl = document.getElementById("globalAttendancePw");
+        const inputPw = pwEl ? pwEl.value.trim() : "";
+
+        if (!inputPw) {
+            if (pwEl) pwEl.focus();
+            return alert("상단 비밀번호 입력창에 출석 비밀번호를 먼저 입력해 주세요.");
+        }
+        if (inputPw !== config.password) {
+            if (pwEl) pwEl.focus();
             return alert("출석 비밀번호가 일치하지 않습니다!");
         }
     }
@@ -423,18 +447,36 @@ function renderAttendance() {
         el.classList.toggle("hidden", !canManage);
     });
 
+    const guideEl = document.getElementById("attendancePwGuide");
+    if (guideEl) {
+        guideEl.innerText = canManage
+            ? "여기에 비밀번호를 입력한 뒤 아래 항목의 [오픈]을 누르면 해당 비밀번호로 10분간 열립니다."
+            : "관리자가 안내한 비밀번호를 입력한 뒤 아래 오픈된 항목의 [출석하기]를 누르세요.";
+    }
+
     const userAttendance = state.attendance[currentUser.username] || {};
     const now = Date.now();
 
     ATTENDANCE_ITEMS.forEach(({ key }) => {
         const btn = document.getElementById(`btn-${key}`);
         const status = document.getElementById(`status-${key}`);
+        const pwBadge = document.getElementById(`pw-badge-${key}`);
         if (!btn || !status) return;
 
         const config = state.attendanceConfigs[key] || { isOpen: false };
         const isExpired = !!(config.expireAt && now > config.expireAt);
         const isActive = !!(config.isOpen && !isExpired);
         const isChecked = !!userAttendance[key];
+
+        if (pwBadge) {
+            if (canManage && isActive && config.password) {
+                pwBadge.innerText = `🔑 ${config.password}`;
+                pwBadge.classList.remove("hidden");
+            } else {
+                pwBadge.innerText = "";
+                pwBadge.classList.add("hidden");
+            }
+        }
 
         if (!isActive) {
             btn.className = "w-full py-3 px-4 rounded text-sm font-bold bg-gray-900/50 text-gray-500 border border-gray-800 cursor-not-allowed flex justify-between items-center";
