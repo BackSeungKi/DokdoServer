@@ -661,9 +661,9 @@ function changeMemberRole(username, newRole) {
 
     if (newRole === "부마스터") {
         const subMasters = state.members.filter(m => m.role === "부마스터" && m.username !== username);
-        if (subMasters.length >= 2) {
+        if (subMasters.length >= 5) {
             renderApp();
-            return alert("부마스터는 최대 2명까지만 지정할 수 있습니다.");
+            return alert("부마스터는 최대 4명까지만 지정할 수 있습니다.");
         }
     }
 
