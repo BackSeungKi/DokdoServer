@@ -566,10 +566,22 @@ function renderAttendanceScoreboard() {
     }
 
     const rows = getVisibleMembers().map(member => {
-        const userAtt = state.attendance[member.username] || {};
+        const stats = getMemberAttendanceStats(member.username);
+        return {
+            username: member.username,
+            role: member.role,
+            cp: member.cp || 0,
+            totalCount: stats.totalCount,
+            totalScore: stats.totalScore,
+            summaryText: stats.summaryText
+        };
+    });
+
+    function getMemberAttendanceStats(username) {
+        const userAtt = state.attendance[username] || {};
         let totalCount = 0;
         let totalScore = 0;
-
+    
         const groupSummaries = ATTENDANCE_GROUPS.map(group => {
             let groupCount = 0;
             group.items.forEach(item => {
@@ -580,17 +592,14 @@ function renderAttendanceScoreboard() {
             });
             return `${group.title.replace(" 보스", "")} ${groupCount}회`;
         });
-
+    
         return {
-            username: member.username,
-            role: member.role,
-            cp: member.cp || 0,
             totalCount,
             totalScore,
             summaryText: groupSummaries.join(" · ")
         };
-    });
-
+    }
+    
     // 점수 높은 순 -> 총 출석 횟수 순 -> 전투력 순 정렬
     rows.sort((a, b) => (b.totalScore - a.totalScore) || (b.totalCount - a.totalCount) || (b.cp - a.cp));
 
@@ -797,44 +806,189 @@ function deleteNotice(id) {
 
 
 // ==========================================
-// 📌 7. 다이아 분배 계산기
+// 📌 7. 다이아 분배 계산기 (운영비 10% · 도둑단 80% · 바이트 10% / 출석점수 비례)
 // ==========================================
+
+let lastDiaCopyText = "";
+
+function buildClanDiaSection(clanName, poolAmount, visibleMembers, badgeClass) {
+    const members = visibleMembers
+        .filter(m => (m.clan || "") === clanName)
+        .map(m => {
+            const stats = getMemberAttendanceStats(m.username);
+            return {
+                username: m.username,
+                cp: m.cp || 0,
+                count: stats.totalCount,
+                score: stats.totalScore
+            };
+        })
+        .sort((a, b) => (b.score - a.score) || (b.count - a.count) || (b.cp - a.cp));
+
+    const clanTotalScore = members.reduce((sum, m) => sum + m.score, 0);
+
+    const rows = members.map(m => {
+        const ratio = clanTotalScore > 0 ? (m.score / clanTotalScore) : 0;
+        const diamonds = clanTotalScore > 0 ? Math.floor(poolAmount * ratio) : 0;
+        return {
+            ...m,
+            ratioPercent: (ratio * 100).toFixed(1),
+            diamonds
+        };
+    });
+
+    const distributedSum = rows.reduce((sum, r) => sum + r.diamonds, 0);
+    const poolRemainder = poolAmount - distributedSum;
+
+    const html = `
+        <div class="bg-darkBg p-4 rounded-lg border border-gray-800 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center space-x-2">
+                    <span class="${badgeClass} px-2.5 py-0.5 rounded border text-xs font-bold">${escapeHtml(clanName)}</span>
+                    <span class="text-sm font-bold text-white">배정 총액: <span class="text-cyanAccent">${poolAmount.toLocaleString()} 💎</span></span>
+                </div>
+                <div class="text-xs text-gray-400">
+                    인원 ${rows.length}명 · 클랜 총점 <span class="text-white font-semibold">${clanTotalScore.toLocaleString()}점</span>
+                    ${poolRemainder > 0 ? ` · <span class="text-amber-400">버림 자투리 ${poolRemainder.toLocaleString()} 💎</span>` : ""}
+                </div>
+            </div>
+
+            ${rows.length === 0 ? `
+                <p class="text-xs text-gray-500 py-2">소속된 클랜원이 없습니다.</p>
+            ` : clanTotalScore === 0 ? `
+                <p class="text-xs text-amber-400 py-2">⚠️ 현재 ${escapeHtml(clanName)} 소속 클랜원의 누적 출석 점수가 모두 0점이어서 분배할 수 없습니다.</p>
+            ` : `
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm text-gray-300">
+                        <thead class="bg-gray-900 text-gray-400 uppercase text-xs">
+                            <tr>
+                                <th class="p-2">닉네임</th>
+                                <th class="p-2 text-right">출석 점수</th>
+                                <th class="p-2 text-right">지분율</th>
+                                <th class="p-2 text-right">분배 다이아</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-800">
+                            ${rows.map(r => `
+                                <tr class="${r.diamonds === 0 ? "text-gray-500" : "hover:bg-gray-800/40"}">
+                                    <td class="p-2 font-semibold ${r.diamonds > 0 ? "text-white" : ""}">${escapeHtml(r.username)}</td>
+                                    <td class="p-2 text-right font-mono">${r.score.toLocaleString()}점 <span class="text-[11px] text-gray-500">(${r.count}회)</span></td>
+                                    <td class="p-2 text-right font-mono text-gray-400">${r.ratioPercent}%</td>
+                                    <td class="p-2 text-right font-mono font-bold ${r.diamonds > 0 ? "text-cyanAccent" : "text-gray-500"}">${r.diamonds.toLocaleString()} 💎</td>
+                                </tr>
+                            `).join("")}
+                        </tbody>
+                    </table>
+                </div>
+            `}
+        </div>
+    `;
+
+    const textLines = [
+        `[${clanName} - 배정 ${poolAmount.toLocaleString()} 다이아 / 총 ${clanTotalScore}점]`,
+        ...(clanTotalScore === 0
+            ? ["(출석 점수 없음)"]
+            : rows.filter(r => r.diamonds > 0).map(r => `- ${r.username} (${r.score}점, ${r.ratioPercent}%): ${r.diamonds.toLocaleString()} 다이아`)),
+        ...(poolRemainder > 0 ? [`* 소수점 버림 잔여: ${poolRemainder.toLocaleString()} 다이아`] : [])
+    ];
+
+    return { html, textLines, poolRemainder };
+}
 
 function calculateDia() {
     const input = document.getElementById("totalDiaInput");
     const resultEl = document.getElementById("diaResultTable");
     if (!input || !resultEl) return;
 
-    const totalDia = parseInt(input.value, 10) || 0;
-    const members = getVisibleMembers();
+    const totalDia = Math.max(0, parseInt(input.value, 10) || 0);
+    const visibleMembers = getVisibleMembers();
 
-    if (!members.length || totalDia <= 0) {
-        resultEl.innerHTML = `<p class="text-xs text-gray-500 mt-2">분배할 다이아 수량을 입력하면 클랜원별 수량이 표시됩니다.</p>`;
+    if (!visibleMembers.length || totalDia <= 0) {
+        lastDiaCopyText = "";
+        resultEl.innerHTML = `<p class="text-xs text-gray-500 mt-2">분배할 총 다이아 수량을 입력하면 운영비(10%)와 클랜별 출석점수 차등 수량이 계산됩니다.</p>`;
         return;
     }
 
-    const perMember = Math.floor(totalDia / members.length);
-    const remainder = totalDia % members.length;
+    const adminFee = Math.floor(totalDia * 0.10);
+    const dodukPool = Math.floor(totalDia * 0.80);
+    const bytePool = Math.floor(totalDia * 0.10);
+    const splitRemainder = totalDia - (adminFee + dodukPool + bytePool);
+
+    const unassignedMembers = visibleMembers.filter(m => !CLAN_OPTIONS.includes(m.clan || ""));
+
+    const dodukSection = buildClanDiaSection(
+        "도둑단",
+        dodukPool,
+        visibleMembers,
+        "bg-cyanAccent/15 text-cyanAccent border-cyanAccent/40"
+    );
+    const byteSection = buildClanDiaSection(
+        "바이트",
+        bytePool,
+        visibleMembers,
+        "bg-amber-500/15 text-gold border-amber-500/40"
+    );
+
+    const totalRemainder = splitRemainder + dodukSection.poolRemainder + byteSection.poolRemainder;
+
+    lastDiaCopyText = [
+        `💎 DOKDO 다이아 정산 내역 (총 ${totalDia.toLocaleString()} 다이아)`,
+        `• 클랜 운영비 (10%): ${adminFee.toLocaleString()} 다이아`,
+        `• 도둑단 배정 (80%): ${dodukPool.toLocaleString()} 다이아`,
+        `• 바이트 배정 (10%): ${bytePool.toLocaleString()} 다이아`,
+        ...(totalRemainder > 0 ? [`• 버림 잔여 합계 (운영비 귀속): ${totalRemainder.toLocaleString()} 다이아`] : []),
+        "",
+        ...dodukSection.textLines,
+        "",
+        ...byteSection.textLines
+    ].join("\n");
 
     resultEl.innerHTML = `
-        <p class="text-xs text-gray-400 mt-2">
-            총 ${members.length}명 균등 분배 · 1인당 <span class="text-cyanAccent font-bold">${perMember.toLocaleString()} 💎</span>
-            ${remainder > 0 ? `(나머지 ${remainder.toLocaleString()} 💎)` : ""}
-        </p>
-        <table class="w-full text-left text-sm text-gray-300 mt-3">
-            <thead class="bg-gray-900 text-gray-400 uppercase text-xs">
-                <tr><th class="p-2">닉네임</th><th class="p-2">분배 수량</th></tr>
-            </thead>
-            <tbody class="divide-y divide-gray-800">
-                ${members.map(m => `
-                    <tr>
-                        <td class="p-2">${escapeHtml(m.username)}</td>
-                        <td class="p-2 font-bold text-cyanAccent">${perMember.toLocaleString()} 💎</td>
-                    </tr>
-                `).join("")}
-            </tbody>
-        </table>
+        <div class="space-y-4 mt-4">
+            <!-- 상단 배분 요약 카드 -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="bg-darkBg p-3.5 rounded-lg border border-gray-800">
+                    <div class="text-xs text-gray-400">클랜 운영비 (10%)</div>
+                    <div class="text-xl font-black text-gold mt-1">${adminFee.toLocaleString()} 💎</div>
+                    ${totalRemainder > 0 ? `<div class="text-[11px] text-gray-400 mt-0.5">+ 버림 자투리 ${totalRemainder.toLocaleString()} 💎</div>` : ""}
+                </div>
+                <div class="bg-darkBg p-3.5 rounded-lg border border-cyanAccent/30">
+                    <div class="text-xs text-gray-400">도둑단 배정 풀 (80%)</div>
+                    <div class="text-xl font-black text-cyanAccent mt-1">${dodukPool.toLocaleString()} 💎</div>
+                </div>
+                <div class="bg-darkBg p-3.5 rounded-lg border border-amber-500/30">
+                    <div class="text-xs text-gray-400">바이트 배정 풀 (10%)</div>
+                    <div class="text-xl font-black text-amber-300 mt-1">${bytePool.toLocaleString()} 💎</div>
+                </div>
+            </div>
+
+            ${unassignedMembers.length > 0 ? `
+                <div class="bg-amber-950/40 border border-amber-600/50 rounded-lg p-3 text-xs text-amber-300">
+                    ⚠️ 소속 클랜이 <strong>미지정</strong>인 인원(${unassignedMembers.map(m => escapeHtml(m.username)).join(", ")})은 분배에서 제외되었습니다. 클랜원 명단에서 소속 클랜을 지정해 주세요.
+                </div>
+            ` : ""}
+
+            <div class="flex justify-end">
+                <button type="button" onclick="copyDiaResult()"
+                    class="px-3 py-1.5 rounded text-xs font-bold bg-gray-800 hover:bg-gray-700 text-cyanAccent border border-gray-700 transition">
+                    📋 정산 내역 복사하기
+                </button>
+            </div>
+
+            <!-- 클랜별 분배 테이블 -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                ${dodukSection.html}
+                ${byteSection.html}
+            </div>
+        </div>
     `;
+}
+
+function copyDiaResult() {
+    if (!lastDiaCopyText) return;
+    navigator.clipboard.writeText(lastDiaCopyText)
+        .then(() => alert("정산 내역이 클립보드에 복사되었습니다!"))
+        .catch(() => alert("복사에 실패했습니다. 브라우저 권한을 확인해 주세요."));
 }
 
 
@@ -1010,5 +1164,6 @@ Object.assign(window, {
     addNotice,
     deleteNotice,
     toggleAttendancePwVisibility,
+    copyDiaResult,
     calculateDia
 });
