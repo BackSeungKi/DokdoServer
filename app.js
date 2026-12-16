@@ -8,6 +8,9 @@ const CLASS_OPTIONS = ["블러드스테인", "바이퍼", "카니지", "그림�
 const MANAGER_ROLES = ["메인 관리자", "마스터", "부마스터"];
 const ATTENDANCE_DURATION_MS = 10 * 60 * 1000; // 10분
 const STORAGE_KEY = "dokdo_state";
+const HISTORY_STORAGE_KEY = "dokdo_attendance_history";
+let attendanceHistoryList = [];
+let editingAttendanceUser = null;
 
 // 보스·콘텐츠가 추가되거나 바뀔 때 이 배열만 수정하면 화면과 기능이 자동 반영됩니다.
 // 항목별 배점(points)을 수정하면 점수표에 자동 반영됩니다.
@@ -168,6 +171,22 @@ function initFirebaseSync(retries = 20) {
         window.signInAnonymously(window.auth)
             .then(() => {
                 window.onSnapshot(window.dbDocRef, snapshot => {
+                    function loadLocalHistory() {
+                        try {
+                            const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+                            const parsed = raw ? JSON.parse(raw) : [];
+                            if (Array.isArray(parsed)) {
+                                attendanceHistoryList = parsed.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+                            }
+                        } catch (e) {
+                            console.error("로컬 이력 로드 실패:", e);
+                        }
+                    }
+                    
+                    function saveLocalHistory() {
+                        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(attendanceHistoryList));
+                    }
+                    
                     if (snapshot.exists()) {
                         state = { ...state, ...snapshot.data() };
                         ensureStateIntegrity();
@@ -180,6 +199,18 @@ function initFirebaseSync(retries = 20) {
                         saveStateToFirestore();
                         renderApp();
                     }
+
+                    if (window.historyColRef) {
+                    window.onSnapshot(window.historyColRef, histSnap => {
+                        const list = [];
+                        histSnap.forEach(docSnap => {
+                            list.push({ id: docSnap.id, ...docSnap.data() });
+                        });
+                        attendanceHistoryList = list.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+                        saveLocalHistory();
+                        renderHistorySection();
+                    });
+                }
                 });
             })
             .catch(err => {
@@ -201,6 +232,7 @@ function initFirebaseSync(retries = 20) {
 
 window.addEventListener("DOMContentLoaded", () => {
     loadLocalState();
+    loadLocalHistory();
     ensureStateIntegrity();
     buildAttendanceCards();
     populateClanSelect();
@@ -580,23 +612,28 @@ function renderAttendance() {
     renderAttendanceScoreboard();
 }
 
+function formatShortDate(ts) {
+    const d = new Date(ts);
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function renderAttendanceScoreboard() {
     const tbody = document.getElementById("attendanceScoreboardBody");
     const cycleInfoEl = document.getElementById("attendanceCycleInfo");
     const resetBtn = document.getElementById("resetAttendanceBtn");
     if (!tbody) return;
 
+    const canManage = isManager();
     if (resetBtn) {
-        resetBtn.classList.toggle("hidden", !isManager());
+        resetBtn.classList.toggle("hidden", !canManage);
     }
 
     if (cycleInfoEl) {
         if (state.lastAttendanceResetAt) {
-            const resetDate = new Date(state.lastAttendanceResetAt);
-            const nextResetDate = new Date(state.lastAttendanceResetAt + 14 * 24 * 60 * 60 * 1000);
+            const nextResetTs = state.lastAttendanceResetAt + 14 * 24 * 60 * 60 * 1000;
             const elapsedDays = Math.floor((Date.now() - state.lastAttendanceResetAt) / (1000 * 60 * 60 * 24));
-            const dateStr = `${resetDate.getFullYear()}.${String(resetDate.getMonth() + 1).padStart(2, "0")}.${String(resetDate.getDate()).padStart(2, "0")}`;
-            const nextStr = `${nextResetDate.getFullYear()}.${String(nextResetDate.getMonth() + 1).padStart(2, "0")}.${String(nextResetDate.getDate()).padStart(2, "0")}`;
+            const dateStr = formatShortDate(state.lastAttendanceResetAt);
+            const nextStr = formatShortDate(nextResetTs);
 
             cycleInfoEl.innerHTML = elapsedDays >= 14
                 ? `최근 초기화: ${dateStr} (<span class="text-red-400 font-bold">경과 ${elapsedDays}일 · 2주 초기화 시기가 지났습니다</span>)`
@@ -617,18 +654,20 @@ function renderAttendanceScoreboard() {
             summaryText: stats.summaryText
         };
     });
-   
-    // 점수 높은 순 -> 총 출석 횟수 순 -> 전투력 순 정렬
+
     rows.sort((a, b) => (b.totalScore - a.totalScore) || (b.totalCount - a.totalCount) || (b.cp - a.cp));
 
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-gray-500">등록된 클랜원이 없습니다.</td></tr>`;
+        const colSpan = canManage ? 6 : 5;
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="p-4 text-center text-gray-500">등록된 클랜원이 없습니다.</td></tr>`;
+        renderHistorySection();
         return;
     }
 
     tbody.innerHTML = rows.map((row, idx) => {
         const rank = idx + 1;
         const isMe = currentUser && row.username === currentUser.username;
+        const safeName = escapeHtml(row.username);
         let rankBadge = `<span class="text-gray-400 font-mono">${rank}위</span>`;
         if (rank === 1 && row.totalScore > 0) rankBadge = `<span class="text-gold font-black">🥇 1위</span>`;
         else if (rank === 2 && row.totalScore > 0) rankBadge = `<span class="text-gray-200 font-bold">🥈 2위</span>`;
@@ -638,36 +677,310 @@ function renderAttendanceScoreboard() {
             <tr class="${isMe ? "bg-cyanAccent/10" : "hover:bg-gray-800/50"}">
                 <td class="p-3 whitespace-nowrap">${rankBadge}</td>
                 <td class="p-3 font-bold text-white whitespace-nowrap">
-                    ${escapeHtml(row.username)}
+                    ${safeName}
                     ${isMe ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-cyanAccent/20 text-cyanAccent border border-cyanAccent/40">나</span>` : ""}
                 </td>
                 <td class="p-3 text-xs text-gray-400">${row.summaryText}</td>
                 <td class="p-3 text-right font-mono text-gray-200 whitespace-nowrap">${row.totalCount}회</td>
                 <td class="p-3 text-right font-mono font-bold text-cyanAccent whitespace-nowrap">${row.totalScore.toLocaleString()}점</td>
+                ${canManage ? `
+                    <td class="p-3 text-right whitespace-nowrap">
+                        <button type="button" data-username="${safeName}" onclick="openAttendanceEditModal(this.dataset.username)"
+                            class="px-2.5 py-1 rounded text-xs font-semibold bg-gray-800 hover:bg-cyanAccent/20 text-cyanAccent border border-gray-700 hover:border-cyanAccent/50 transition">
+                            횟수 수정
+                        </button>
+                    </td>
+                ` : ""}
             </tr>
         `;
     }).join("");
+
+    renderHistorySection();
 }
 
-function resetAllAttendance() {
+// --- 관리자 전용 출석 횟수 수정 모달 ---
+
+function openAttendanceEditModal(username) {
+    if (!isManager()) return alert("관리자 권한이 없습니다.");
+
+    const modal = document.getElementById("attendanceEditModal");
+    const fieldsEl = document.getElementById("attendanceEditFields");
+    const targetNameEl = document.getElementById("editAttTargetName");
+    if (!modal || !fieldsEl || !targetNameEl) return;
+
+    editingAttendanceUser = username;
+    targetNameEl.innerText = username;
+
+    const userAtt = state.attendance[username] || {};
+
+    fieldsEl.innerHTML = ATTENDANCE_GROUPS.map(group => `
+        <div class="bg-darkBg p-3.5 rounded-lg border border-gray-800 space-y-2.5">
+            <div class="text-xs font-bold ${group.titleClass}">${group.title}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${group.items.map(item => {
+                    const count = getAttendanceCount(userAtt[item.key]);
+                    return `
+                        <div class="flex items-center justify-between bg-cardBg px-3 py-2 rounded border border-gray-800">
+                            <span class="text-xs text-gray-200">${item.label} <span class="text-[10px] text-gray-500">(${item.points}점)</span></span>
+                            <div class="flex items-center space-x-1">
+                                <button type="button" onclick="stepEditAttendance('${item.key}', -1)"
+                                    class="w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold text-xs">-</button>
+                                <input type="number" min="0" id="edit-att-${item.key}" value="${count}" oninput="updateEditAttendancePreview()"
+                                    class="w-12 text-center border border-gray-700 rounded py-0.5 text-xs font-mono outline-none focus:border-cyanAccent">
+                                <button type="button" onclick="stepEditAttendance('${item.key}', 1)"
+                                    class="w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-cyanAccent font-bold text-xs">+</button>
+                            </div>
+                        </div>
+                    `;
+                }).join("")}
+            </div>
+        </div>
+    `).join("");
+
+    updateEditAttendancePreview();
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+function stepEditAttendance(key, delta) {
+    const input = document.getElementById(`edit-att-${key}`);
+    if (!input) return;
+    const next = Math.max(0, (parseInt(input.value, 10) || 0) + delta);
+    input.value = next;
+    updateEditAttendancePreview();
+}
+
+function updateEditAttendancePreview() {
+    const previewEl = document.getElementById("editAttPreviewScore");
+    if (!previewEl) return;
+
+    let totalCount = 0;
+    let totalScore = 0;
+    ATTENDANCE_ITEMS.forEach(item => {
+        const val = Math.max(0, parseInt(document.getElementById(`edit-att-${item.key}`)?.value, 10) || 0);
+        totalCount += val;
+        totalScore += val * (item.points || 1);
+    });
+
+    previewEl.innerText = `변경 후 예상: 총 ${totalCount}회 · ${totalScore.toLocaleString()}점`;
+}
+
+function closeAttendanceEditModal() {
+    editingAttendanceUser = null;
+    const modal = document.getElementById("attendanceEditModal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function saveMemberAttendanceEdit() {
+    if (!isManager() || !editingAttendanceUser) return;
+
+    const username = editingAttendanceUser;
+    const updatedAtt = {};
+    const updatedSessions = { ...(state.attendanceSessions[username] || {}) };
+    const todayStr = getTodayDateKey();
+
+    ATTENDANCE_ITEMS.forEach(item => {
+        const val = Math.max(0, parseInt(document.getElementById(`edit-att-${item.key}`)?.value, 10) || 0);
+        updatedAtt[item.key] = val;
+        if (val === 0 && updatedSessions[item.key] === todayStr) {
+            updatedSessions[item.key] = null;
+        }
+    });
+
+    state.attendance[username] = updatedAtt;
+    state.attendanceSessions[username] = updatedSessions;
+
+    savePartialState({
+        attendance: { [username]: updatedAtt },
+        attendanceSessions: { [username]: updatedSessions }
+    });
+
+    closeAttendanceEditModal();
+    renderApp();
+    alert(`${username} 님의 출석 횟수가 수정되었습니다.`);
+}
+
+// --- 2주 이력 저장 및 초기화 ---
+
+async function resetAllAttendance() {
     if (!isManager()) {
         return alert("1~3순위 권한(메인 관리자, 마스터, 부마스터)만 출석을 초기화할 수 있습니다.");
     }
 
-    if (!confirm("⚠️ [2주 출석 초기화]\n모든 클랜원의 누적 출석 횟수와 현재 점수가 0으로 초기화됩니다.\n정산을 마쳤다면 [확인]을 눌러주세요.")) {
+    const now = Date.now();
+    const startStr = state.lastAttendanceResetAt ? formatShortDate(state.lastAttendanceResetAt) : "최초 집계";
+    const endStr = formatShortDate(now);
+    const periodLabel = `${startStr} ~ ${endStr}`;
+
+    if (!confirm(
+        `⚠️ [2주 출석 이력 저장 및 초기화]\n` +
+        `집계 기간: ${periodLabel}\n\n` +
+        `현재 모든 클랜원의 출석 기록을 DB 이력에 저장한 뒤, 누적 횟수와 점수를 0으로 초기화합니다.\n계속하시겠습니까?`
+    )) {
         return;
     }
 
+    const records = getVisibleMembers().map(member => {
+        const stats = getMemberAttendanceStats(member.username);
+        const userAtt = state.attendance[member.username] || {};
+        const items = {};
+        ATTENDANCE_ITEMS.forEach(item => {
+            items[item.key] = getAttendanceCount(userAtt[item.key]);
+        });
+
+        return {
+            username: member.username,
+            clan: member.clan || "미지정",
+            class: member.class || "",
+            totalCount: stats.totalCount,
+            totalScore: stats.totalScore,
+            summaryText: stats.summaryText,
+            items
+        };
+    }).sort((a, b) => (b.totalScore - a.totalScore) || (b.totalCount - a.totalCount));
+
+    const archiveId = `cycle_${now}`;
+    const archiveDoc = {
+        id: archiveId,
+        periodLabel,
+        startAt: state.lastAttendanceResetAt || null,
+        savedAt: now,
+        savedBy: currentUser.username,
+        records
+    };
+
+    // 1) Firestore 별도 컬렉션에 이력 저장 (오프라인 시 로컬 백업)
+    if (window.setDoc && window.doc && window.historyColRef) {
+        try {
+            await window.setDoc(window.doc(window.historyColRef, archiveId), archiveDoc);
+        } catch (err) {
+            console.error("Firestore 이력 저장 실패 (로컬에 백업됨):", err);
+        }
+    }
+
+    attendanceHistoryList = [archiveDoc, ...attendanceHistoryList.filter(h => h.id !== archiveId)];
+    saveLocalHistory();
+
+    // 2) 현재 주기 출석 데이터 초기화
     state.attendance = {};
     state.attendanceSessions = {};
-    state.lastAttendanceResetAt = Date.now();
+    state.lastAttendanceResetAt = now;
     Object.values(state.attendanceConfigs).forEach(cfg => {
         if (cfg) cfg.openedDate = null;
     });
 
     saveStateToFirestore();
     renderApp();
-    alert("전체 출석 횟수 및 점수가 초기화되었습니다.");
+    alert(`[${periodLabel}] 출석 이력이 저장되었으며, 현재 점수가 초기화되었습니다.`);
+}
+
+function renderHistorySection() {
+    const selectEl = document.getElementById("attendanceHistorySelect");
+    const deleteBtn = document.getElementById("deleteHistoryBtn");
+    if (!selectEl) return;
+
+    const canDeleteHistory = currentUser && ["메인 관리자", "마스터"].includes(currentUser.role);
+    if (deleteBtn) {
+        deleteBtn.classList.toggle("hidden", !canDeleteHistory || attendanceHistoryList.length === 0);
+    }
+
+    if (!attendanceHistoryList.length) {
+        selectEl.innerHTML = `<option value="">저장된 이력 없음</option>`;
+        renderSelectedHistory();
+        return;
+    }
+
+    const prevSelected = selectEl.value;
+    selectEl.innerHTML = attendanceHistoryList.map(h => {
+        const activeCount = (h.records || []).filter(r => r.totalCount > 0).length;
+        return `<option value="${escapeHtml(h.id)}">${escapeHtml(h.periodLabel)} (참여 ${activeCount}명 · 저장: ${escapeHtml(h.savedBy || "-")})</option>`;
+    }).join("");
+
+    if (prevSelected && attendanceHistoryList.some(h => h.id === prevSelected)) {
+        selectEl.value = prevSelected;
+    }
+
+    renderSelectedHistory();
+}
+
+function renderSelectedHistory() {
+    const selectEl = document.getElementById("attendanceHistorySelect");
+    const viewerEl = document.getElementById("attendanceHistoryViewer");
+    if (!selectEl || !viewerEl) return;
+
+    const selectedId = selectEl.value;
+    const archive = attendanceHistoryList.find(h => h.id === selectedId);
+
+    if (!archive) {
+        viewerEl.innerHTML = `<p class="text-xs text-gray-500">아직 저장된 이전 2주 이력이 없습니다. [이력 저장 후 2주 초기화] 실행 시 이곳에 기록됩니다.</p>`;
+        return;
+    }
+
+    const records = archive.records || [];
+    const savedDate = new Date(archive.savedAt);
+    const savedTimeStr = `${formatShortDate(archive.savedAt)} ${String(savedDate.getHours()).padStart(2, "0")}:${String(savedDate.getMinutes()).padStart(2, "0")}`;
+
+    viewerEl.innerHTML = `
+        <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400 bg-darkBg px-3 py-2 rounded border border-gray-800">
+                <span>📅 집계 기간: <strong class="text-white">${escapeHtml(archive.periodLabel)}</strong></span>
+                <span>저장 일시: ${savedTimeStr} (처리자: ${escapeHtml(archive.savedBy || "-")})</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm text-gray-300">
+                    <thead class="bg-gray-900 text-gray-400 uppercase text-xs">
+                        <tr>
+                            <th class="p-2.5 w-14">순위</th>
+                            <th class="p-2.5">닉네임</th>
+                            <th class="p-2.5">클랜</th>
+                            <th class="p-2.5">항목별 참여 내역</th>
+                            <th class="p-2.5 text-right">총 출석</th>
+                            <th class="p-2.5 text-right">확정 점수</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-800">
+                        ${records.length === 0 ? `
+                            <tr><td colspan="6" class="p-3 text-center text-gray-500">기록된 인원이 없습니다.</td></tr>
+                        ` : records.map((r, idx) => `
+                            <tr class="hover:bg-gray-800/40">
+                                <td class="p-2.5 font-mono text-gray-400">${idx + 1}위</td>
+                                <td class="p-2.5 font-bold text-white">${escapeHtml(r.username)}</td>
+                                <td class="p-2.5 text-xs text-gray-300">${escapeHtml(r.clan || "-")}</td>
+                                <td class="p-2.5 text-xs text-gray-400">${escapeHtml(r.summaryText || "")}</td>
+                                <td class="p-2.5 text-right font-mono">${(r.totalCount || 0)}회</td>
+                                <td class="p-2.5 text-right font-mono font-bold text-cyanAccent">${(r.totalScore || 0).toLocaleString()}점</td>
+                            </tr>
+                        `).join("")}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
+async function deleteSelectedHistory() {
+    if (!currentUser || !["메인 관리자", "마스터"].includes(currentUser.role)) {
+        return alert("메인 관리자 또는 마스터만 이력을 삭제할 수 있습니다.");
+    }
+
+    const selectEl = document.getElementById("attendanceHistorySelect");
+    const selectedId = selectEl?.value;
+    const archive = attendanceHistoryList.find(h => h.id === selectedId);
+    if (!archive) return;
+
+    if (!confirm(`[${archive.periodLabel}] 저장된 출석 이력을 영구 삭제하시겠습니까?`)) return;
+
+    if (window.deleteDoc && window.doc && window.historyColRef) {
+        try {
+            await window.deleteDoc(window.doc(window.historyColRef, selectedId));
+        } catch (err) {
+            console.error("Firestore 이력 삭제 실패:", err);
+        }
+    }
+
+    attendanceHistoryList = attendanceHistoryList.filter(h => h.id !== selectedId);
+    saveLocalHistory();
+    renderHistorySection();
 }
 // ==========================================
 // 📌 6. 클랜원 관리 및 공지사항
@@ -1192,6 +1505,13 @@ Object.assign(window, {
     handleLogin,
     handleLogout,
     switchTab,
+    openAttendanceEditModal,
+    stepEditAttendance,
+    updateEditAttendancePreview,
+    closeAttendanceEditModal,
+    saveMemberAttendanceEdit,
+    renderSelectedHistory,
+    deleteSelectedHistory,
     toggleSingleOpen,
     toggleAttendance,
     changeMemberRole,
