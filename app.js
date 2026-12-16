@@ -8,16 +8,17 @@ const ATTENDANCE_DURATION_MS = 10 * 60 * 1000; // 10분
 const STORAGE_KEY = "dokdo_state";
 
 // 보스·콘텐츠가 추가되거나 바뀔 때 이 배열만 수정하면 화면과 기능이 자동 반영됩니다.
+// 항목별 배점(points)을 수정하면 점수표에 자동 반영됩니다.
 const ATTENDANCE_GROUPS = [
     {
         title: "게헨나 보스",
         icon: "flame",
         titleClass: "text-amber-500",
         items: [
-            { key: "gehena_13_3rd", label: "☀️ 13시 3층전", btnText: "3층전 출석하기", labelClass: "text-cyanAccent", openBtnClass: "bg-cyanAccent text-black" },
-            { key: "gehena_13_end", label: "☀️ 13시 마무리", btnText: "마무리 출석하기", labelClass: "text-cyanAccent", openBtnClass: "bg-cyanAccent text-black" },
-            { key: "gehena_21_3rd", label: "🌙 21시 3층전", btnText: "3층전 출석하기", labelClass: "text-amber-400", openBtnClass: "bg-amber-400 text-black" },
-            { key: "gehena_21_end", label: "🌙 21시 마무리", btnText: "마무리 출석하기", labelClass: "text-amber-400", openBtnClass: "bg-amber-400 text-black" }
+            { key: "gehena_13_3rd", label: "☀️ 13시 3층전", btnText: "3층전 출석하기", points: 1, labelClass: "text-cyanAccent", openBtnClass: "bg-cyanAccent text-black" },
+            { key: "gehena_13_end", label: "☀️ 13시 마무리", btnText: "마무리 출석하기", points: 1, labelClass: "text-cyanAccent", openBtnClass: "bg-cyanAccent text-black" },
+            { key: "gehena_21_3rd", label: "🌙 21시 3층전", btnText: "3층전 출석하기", points: 1, labelClass: "text-amber-400", openBtnClass: "bg-amber-400 text-black" },
+            { key: "gehena_21_end", label: "🌙 21시 마무리", btnText: "마무리 출석하기", points: 1, labelClass: "text-amber-400", openBtnClass: "bg-amber-400 text-black" }
         ]
     },
     {
@@ -25,8 +26,8 @@ const ATTENDANCE_GROUPS = [
         icon: "shield",
         titleClass: "text-emerald-400",
         items: [
-            { key: "saturday_enoch", label: "에녹", btnText: "에녹 출석하기", labelClass: "text-emerald-400", openBtnClass: "bg-emerald-400 text-black" },
-            { key: "saturday_mashumid", label: "마슈미드", btnText: "마슈미드 출석하기", labelClass: "text-emerald-400", openBtnClass: "bg-emerald-400 text-black" }
+            { key: "saturday_enoch", label: "에녹", btnText: "에녹 출석하기", points: 1, labelClass: "text-emerald-400", openBtnClass: "bg-emerald-400 text-black" },
+            { key: "saturday_mashumid", label: "마슈미드", btnText: "마슈미드 출석하기", points: 1, labelClass: "text-emerald-400", openBtnClass: "bg-emerald-400 text-black" }
         ]
     },
     {
@@ -34,9 +35,9 @@ const ATTENDANCE_GROUPS = [
         icon: "swords",
         titleClass: "text-purple-400",
         items: [
-            { key: "pvp_taengtal", label: "쟁탈전", btnText: "쟁탈전 출석하기", labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black" },
-            { key: "pvp_jeomryeong", label: "점령전", btnText: "점령전 출석하기", labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black" },
-            { key: "pvp_vcc", label: "VCC", btnText: "VCC 출석하기", labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black", fullWidth: true }
+            { key: "pvp_taengtal", label: "쟁탈전", btnText: "쟁탈전 출석하기", points: 1, labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black" },
+            { key: "pvp_jeomryeong", label: "점령전", btnText: "점령전 출석하기", points: 1, labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black" },
+            { key: "pvp_vcc", label: "VCC", btnText: "VCC 출석하기", points: 1, labelClass: "text-purple-400", openBtnClass: "bg-purple-400 text-black", fullWidth: true }
         ]
     },
     {
@@ -44,8 +45,8 @@ const ATTENDANCE_GROUPS = [
         icon: "users",
         titleClass: "text-teal-400",
         items: [
-            { key: "clan_mission", label: "클랜임무", btnText: "클랜임무 출석하기", labelClass: "text-teal-400", openBtnClass: "bg-teal-400 text-black" },
-            { key: "clan_guardian", label: "클랜수호", btnText: "클랜수호 출석하기", labelClass: "text-teal-400", openBtnClass: "bg-teal-400 text-black" }
+            { key: "clan_mission", label: "클랜임무", btnText: "클랜임무 출석하기", points: 1, labelClass: "text-teal-400", openBtnClass: "bg-teal-400 text-black" },
+            { key: "clan_guardian", label: "클랜수호", btnText: "클랜수호 출석하기", points: 1, labelClass: "text-teal-400", openBtnClass: "bg-teal-400 text-black" }
         ]
     }
 ];
@@ -61,8 +62,10 @@ function createInitialState() {
         members: Array.isArray(base.members) ? [...base.members] : [],
         notices: Array.isArray(base.notices) ? [...base.notices] : [],
         attendance: base.attendance && typeof base.attendance === "object" ? { ...base.attendance } : {},
+        attendanceSessions: base.attendanceSessions && typeof base.attendanceSessions === "object" ? { ...base.attendanceSessions } : {},
         accounts: base.accounts && typeof base.accounts === "object" ? { ...base.accounts } : {},
-        attendanceConfigs: base.attendanceConfigs && typeof base.attendanceConfigs === "object" ? { ...base.attendanceConfigs } : {}
+        attendanceConfigs: base.attendanceConfigs && typeof base.attendanceConfigs === "object" ? { ...base.attendanceConfigs } : {},
+        lastAttendanceResetAt: base.lastAttendanceResetAt || null
     };
 }
 
@@ -101,6 +104,8 @@ function ensureStateIntegrity() {
     state.attendance = state.attendance && typeof state.attendance === "object" ? state.attendance : {};
     state.accounts = state.accounts && typeof state.accounts === "object" ? state.accounts : {};
     state.attendanceConfigs = state.attendanceConfigs && typeof state.attendanceConfigs === "object" ? state.attendanceConfigs : {};
+    state.attendanceSessions = state.attendanceSessions && typeof state.attendanceSessions === "object" ? state.attendanceSessions : {};
+    state.lastAttendanceResetAt = typeof state.lastAttendanceResetAt === "number" ? state.lastAttendanceResetAt : null;
 
     // 메인 관리자 기본 데이터 보장 (기존 비밀번호 해시는 유지)
     state.accounts[MAIN_ADMIN_ID] = {
@@ -318,12 +323,13 @@ function switchTab(tabId) {
 
 
 // ==========================================
-// 📌 5. 출석 체크 시스템 (항목별 10분 타이머)
+// 📌 5. 출석 체크 시스템 (누적 점수 + 2주 초기화)
 // ==========================================
 
-// ==========================================
-// 📌 5. 출석 체크 시스템 (상단 통합 비밀번호 + 항목별 10분 타이머)
-// ==========================================
+function getAttendanceCount(val) {
+    if (typeof val === "number" && Number.isFinite(val)) return Math.max(0, Math.floor(val));
+    return val === true ? 1 : 0;
+}
 
 function toggleAttendancePwVisibility() {
     const pwInput = document.getElementById("globalAttendancePw");
@@ -349,7 +355,7 @@ function buildAttendanceCards() {
                 ${group.items.map(item => `
                     <div class="bg-darkBg p-4 rounded border border-gray-800 space-y-2 ${item.fullWidth ? "md:col-span-2" : ""}">
                         <div class="flex justify-between items-center">
-                            <span class="text-xs font-bold ${item.labelClass}">${item.label}</span>
+                            <span class="text-xs font-bold ${item.labelClass}">${item.label} <span class="text-[10px] text-gray-500">(${item.points}점)</span></span>
                             <div id="control-${item.key}" class="admin-control-box hidden flex items-center space-x-1">
                                 <span id="pw-badge-${item.key}" class="hidden text-[10px] text-gray-400 mr-1"></span>
                                 <button onclick="toggleSingleOpen('${item.key}', true)" class="text-[10px] ${item.openBtnClass} font-bold px-2.5 py-1 rounded">오픈</button>
@@ -381,15 +387,17 @@ function toggleSingleOpen(key, isOpen) {
             return alert("상단 비밀번호 입력창에 출석 비밀번호를 먼저 입력해 주세요.");
         }
 
+        const now = Date.now();
         state.attendanceConfigs[key] = {
             isOpen: true,
             password: pwInput,
-            expireAt: Date.now() + ATTENDANCE_DURATION_MS
+            sessionId: now,
+            expireAt: now + ATTENDANCE_DURATION_MS
         };
         const pwNotice = pwInput ? `비밀번호: ${pwInput}` : "비밀번호 없음";
         alert(`[${label}] 항목이 오픈되었습니다! (${pwNotice} · 10분간 출석 가능)`);
     } else {
-        state.attendanceConfigs[key] = { isOpen: false, password: "", expireAt: null };
+        state.attendanceConfigs[key] = { isOpen: false, password: "", sessionId: null, expireAt: null };
         alert(`[${label}] 항목이 마감(잠금)되었습니다.`);
     }
 
@@ -414,28 +422,46 @@ function toggleAttendance(key) {
     if (!state.attendance[username] || Array.isArray(state.attendance[username])) {
         state.attendance[username] = {};
     }
-
-    const isAlreadyChecked = !!state.attendance[username][key];
-
-    if (isAlreadyChecked) {
-        if (!confirm("이미 출석 완료된 항목입니다. 출석을 취소하시겠습니까?")) return;
-    } else if (config.password) {
-        const pwEl = document.getElementById("globalAttendancePw");
-        const inputPw = pwEl ? pwEl.value.trim() : "";
-
-        if (!inputPw) {
-            if (pwEl) pwEl.focus();
-            return alert("상단 비밀번호 입력창에 출석 비밀번호를 먼저 입력해 주세요.");
-        }
-        if (inputPw !== config.password) {
-            if (pwEl) pwEl.focus();
-            return alert("출석 비밀번호가 일치하지 않습니다!");
-        }
+    if (!state.attendanceSessions[username] || typeof state.attendanceSessions[username] !== "object") {
+        state.attendanceSessions[username] = {};
     }
 
-    const nextValue = !isAlreadyChecked;
-    state.attendance[username][key] = nextValue;
-    savePartialState({ attendance: { [username]: { [key]: nextValue } } });
+    const currentSessionId = config.sessionId || config.expireAt;
+    const isCheckedThisSession = state.attendanceSessions[username][key] === currentSessionId;
+    const prevCount = getAttendanceCount(state.attendance[username][key]);
+
+    let nextCount;
+    let nextSessionId;
+
+    if (isCheckedThisSession) {
+        if (!confirm("이번 회차는 이미 출석 완료되었습니다. 출석을 취소하시겠습니까?")) return;
+        nextCount = Math.max(0, prevCount - 1);
+        nextSessionId = null;
+    } else {
+        if (config.password) {
+            const pwEl = document.getElementById("globalAttendancePw");
+            const inputPw = pwEl ? pwEl.value.trim() : "";
+
+            if (!inputPw) {
+                if (pwEl) pwEl.focus();
+                return alert("상단 비밀번호 입력창에 출석 비밀번호를 먼저 입력해 주세요.");
+            }
+            if (inputPw !== config.password) {
+                if (pwEl) pwEl.focus();
+                return alert("출석 비밀번호가 일치하지 않습니다!");
+            }
+        }
+        nextCount = prevCount + 1;
+        nextSessionId = currentSessionId;
+    }
+
+    state.attendance[username][key] = nextCount;
+    state.attendanceSessions[username][key] = nextSessionId;
+
+    savePartialState({
+        attendance: { [username]: { [key]: nextCount } },
+        attendanceSessions: { [username]: { [key]: nextSessionId } }
+    });
     renderAttendance();
 }
 
@@ -455,6 +481,7 @@ function renderAttendance() {
     }
 
     const userAttendance = state.attendance[currentUser.username] || {};
+    const userSessions = state.attendanceSessions[currentUser.username] || {};
     const now = Date.now();
 
     ATTENDANCE_ITEMS.forEach(({ key }) => {
@@ -466,7 +493,9 @@ function renderAttendance() {
         const config = state.attendanceConfigs[key] || { isOpen: false };
         const isExpired = !!(config.expireAt && now > config.expireAt);
         const isActive = !!(config.isOpen && !isExpired);
-        const isChecked = !!userAttendance[key];
+        const count = getAttendanceCount(userAttendance[key]);
+        const currentSessionId = config.sessionId || config.expireAt;
+        const isCheckedThisSession = isActive && userSessions[key] === currentSessionId;
 
         if (pwBadge) {
             if (canManage && isActive && config.password) {
@@ -480,7 +509,7 @@ function renderAttendance() {
 
         if (!isActive) {
             btn.className = "w-full py-3 px-4 rounded text-sm font-bold bg-gray-900/50 text-gray-500 border border-gray-800 cursor-not-allowed flex justify-between items-center";
-            status.innerText = isChecked ? "✔️ 출석 완료 (마감)" : "🔒 잠김";
+            status.innerText = count > 0 ? `누적 ${count}회 · 🔒 잠김` : "🔒 잠김";
             return;
         }
 
@@ -489,16 +518,119 @@ function renderAttendance() {
         const sec = String(remainingSec % 60).padStart(2, "0");
         const timerStr = `⏱️ ${min}분 ${sec}초 남음`;
 
-        if (isChecked) {
+        if (isCheckedThisSession) {
             btn.className = "w-full py-3 px-4 rounded text-sm font-bold bg-blue-600 text-white shadow transition flex justify-between items-center cursor-pointer";
-            status.innerText = `완료됨 ✔️ (${timerStr})`;
+            status.innerText = `완료됨 ✔️ (누적 ${count}회 · ${timerStr})`;
         } else {
             btn.className = "w-full py-3 px-4 rounded text-sm font-bold bg-gray-800 text-gray-300 hover:bg-gray-700 transition flex justify-between items-center cursor-pointer";
-            status.innerText = timerStr;
+            status.innerText = count > 0 ? `누적 ${count}회 · ${timerStr}` : timerStr;
         }
     });
+
+    renderAttendanceScoreboard();
 }
 
+function renderAttendanceScoreboard() {
+    const tbody = document.getElementById("attendanceScoreboardBody");
+    const cycleInfoEl = document.getElementById("attendanceCycleInfo");
+    const resetBtn = document.getElementById("resetAttendanceBtn");
+    if (!tbody) return;
+
+    if (resetBtn) {
+        resetBtn.classList.toggle("hidden", !isManager());
+    }
+
+    if (cycleInfoEl) {
+        if (state.lastAttendanceResetAt) {
+            const resetDate = new Date(state.lastAttendanceResetAt);
+            const nextResetDate = new Date(state.lastAttendanceResetAt + 14 * 24 * 60 * 60 * 1000);
+            const elapsedDays = Math.floor((Date.now() - state.lastAttendanceResetAt) / (1000 * 60 * 60 * 24));
+            const dateStr = `${resetDate.getFullYear()}.${String(resetDate.getMonth() + 1).padStart(2, "0")}.${String(resetDate.getDate()).padStart(2, "0")}`;
+            const nextStr = `${nextResetDate.getFullYear()}.${String(nextResetDate.getMonth() + 1).padStart(2, "0")}.${String(nextResetDate.getDate()).padStart(2, "0")}`;
+
+            cycleInfoEl.innerHTML = elapsedDays >= 14
+                ? `최근 초기화: ${dateStr} (<span class="text-red-400 font-bold">경과 ${elapsedDays}일 · 2주 초기화 시기가 지났습니다</span>)`
+                : `최근 초기화: ${dateStr} (D+${elapsedDays}일 · 다음 2주 예정일: <span class="text-cyanAccent">${nextStr}</span>)`;
+        } else {
+            cycleInfoEl.innerText = "2주(14일) 단위로 출석 점수를 집계합니다. (초기화 이력 없음)";
+        }
+    }
+
+    const rows = state.members.map(member => {
+        const userAtt = state.attendance[member.username] || {};
+        let totalCount = 0;
+        let totalScore = 0;
+
+        const groupSummaries = ATTENDANCE_GROUPS.map(group => {
+            let groupCount = 0;
+            group.items.forEach(item => {
+                const c = getAttendanceCount(userAtt[item.key]);
+                groupCount += c;
+                totalCount += c;
+                totalScore += c * (item.points || 1);
+            });
+            return `${group.title.replace(" 보스", "")} ${groupCount}회`;
+        });
+
+        return {
+            username: member.username,
+            role: member.role,
+            cp: member.cp || 0,
+            totalCount,
+            totalScore,
+            summaryText: groupSummaries.join(" · ")
+        };
+    });
+
+    // 점수 높은 순 -> 총 출석 횟수 순 -> 전투력 순 정렬
+    rows.sort((a, b) => (b.totalScore - a.totalScore) || (b.totalCount - a.totalCount) || (b.cp - a.cp));
+
+    if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-gray-500">등록된 클랜원이 없습니다.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = rows.map((row, idx) => {
+        const rank = idx + 1;
+        const isMe = currentUser && row.username === currentUser.username;
+        let rankBadge = `<span class="text-gray-400 font-mono">${rank}위</span>`;
+        if (rank === 1 && row.totalScore > 0) rankBadge = `<span class="text-gold font-black">🥇 1위</span>`;
+        else if (rank === 2 && row.totalScore > 0) rankBadge = `<span class="text-gray-200 font-bold">🥈 2위</span>`;
+        else if (rank === 3 && row.totalScore > 0) rankBadge = `<span class="text-amber-600 font-bold">🥉 3위</span>`;
+
+        return `
+            <tr class="${isMe ? "bg-cyanAccent/10" : "hover:bg-gray-800/50"}">
+                <td class="p-3 whitespace-nowrap">${rankBadge}</td>
+                <td class="p-3 font-bold text-white whitespace-nowrap">
+                    ${escapeHtml(row.username)}
+                    ${isMe ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-cyanAccent/20 text-cyanAccent border border-cyanAccent/40">나</span>` : ""}
+                </td>
+                <td class="p-3 text-xs text-gray-400">${row.summaryText}</td>
+                <td class="p-3 text-right font-mono text-gray-200 whitespace-nowrap">${row.totalCount}회</td>
+                <td class="p-3 text-right font-mono font-bold text-cyanAccent whitespace-nowrap">${row.totalScore.toLocaleString()}점</td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function resetAllAttendance() {
+    if (!isManager()) {
+        return alert("1~3순위 권한(메인 관리자, 마스터, 부마스터)만 출석을 초기화할 수 있습니다.");
+    }
+
+    if (!confirm("⚠️ [2주 출석 초기화]\n모든 클랜원의 누적 출석 횟수와 현재 점수가 0으로 초기화됩니다.\n정산을 마쳤다면 [확인]을 눌러주세요.")) {
+        return;
+    }
+
+    state.attendance = {};
+    state.attendanceSessions = {};
+    state.lastAttendanceResetAt = Date.now();
+
+    // 이전 출석 키가 DB에 남지 않도록 전체 상태 저장
+    saveStateToFirestore();
+    renderApp();
+    alert("전체 출석 횟수 및 점수가 초기화되었습니다.");
+}
 
 // ==========================================
 // 📌 6. 클랜원 관리 및 공지사항
@@ -803,6 +935,7 @@ Object.assign(window, {
     toggleAttendance,
     changeMemberRole,
     updateMemberCp,
+    resetAllAttendance,
     resetMemberPassword,
     deleteMember,
     addNotice,
