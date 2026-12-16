@@ -143,6 +143,22 @@ function loadLocalState() {
     }
 }
 
+function loadLocalHistory() {
+    try {
+        const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+            attendanceHistoryList = parsed.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        }
+    } catch (e) {
+        console.error("로컬 이력 로드 실패:", e);
+    }
+}
+
+function saveLocalHistory() {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(attendanceHistoryList));
+}
+
 // 전체 상태 저장 (회원 삭제·공지 변경 등 전체 구조 반영 시 사용)
 function saveStateToFirestore() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -170,23 +186,8 @@ function initFirebaseSync(retries = 20) {
     if (window.signInAnonymously && window.auth && window.onSnapshot && window.dbDocRef) {
         window.signInAnonymously(window.auth)
             .then(() => {
+                // 1) 메인 클랜 데이터 실시간 구독
                 window.onSnapshot(window.dbDocRef, snapshot => {
-                    function loadLocalHistory() {
-                        try {
-                            const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-                            const parsed = raw ? JSON.parse(raw) : [];
-                            if (Array.isArray(parsed)) {
-                                attendanceHistoryList = parsed.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-                            }
-                        } catch (e) {
-                            console.error("로컬 이력 로드 실패:", e);
-                        }
-                    }
-                    
-                    function saveLocalHistory() {
-                        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(attendanceHistoryList));
-                    }
-                    
                     if (snapshot.exists()) {
                         state = { ...state, ...snapshot.data() };
                         ensureStateIntegrity();
@@ -199,8 +200,10 @@ function initFirebaseSync(retries = 20) {
                         saveStateToFirestore();
                         renderApp();
                     }
+                });
 
-                    if (window.historyColRef) {
+                // 2) 이전 2주 출석 이력 컬렉션 실시간 구독 (별도 독립 실행)
+                if (window.historyColRef) {
                     window.onSnapshot(window.historyColRef, histSnap => {
                         const list = [];
                         histSnap.forEach(docSnap => {
@@ -211,7 +214,6 @@ function initFirebaseSync(retries = 20) {
                         renderHistorySection();
                     });
                 }
-                });
             })
             .catch(err => {
                 console.error("Firebase 인증 에러 (로컬 모드로 실행):", err);
@@ -247,7 +249,6 @@ window.addEventListener("DOMContentLoaded", () => {
         }
     }, 1000);
 });
-
 
 // ==========================================
 // 📌 4. 인증 (로그인 / 회원가입 / 로그아웃)
