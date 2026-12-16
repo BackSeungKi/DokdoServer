@@ -301,7 +301,13 @@ async function handleLogin() {
 
 function handleLogout() {
     const pwEl = document.getElementById("globalAttendancePw");
-    if (pwEl) pwEl.value = "";
+    const toggleBtn = document.getElementById("togglePwBtn");
+    if (pwEl) {
+        pwEl.value = "";
+        pwEl.style.webkitTextSecurity = "disc";
+    }
+    if (toggleBtn) toggleBtn.innerText = "보기";
+
     currentUser = null;
     renderApp();
 }
@@ -337,8 +343,8 @@ function toggleAttendancePwVisibility() {
     const toggleBtn = document.getElementById("togglePwBtn");
     if (!pwInput || !toggleBtn) return;
 
-    const isHidden = pwInput.type === "password";
-    pwInput.type = isHidden ? "text" : "password";
+    const isHidden = pwInput.style.webkitTextSecurity !== "none";
+    pwInput.style.webkitTextSecurity = isHidden ? "none" : "disc";
     toggleBtn.innerText = isHidden ? "숨기기" : "보기";
 }
 
